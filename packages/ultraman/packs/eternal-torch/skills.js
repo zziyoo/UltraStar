@@ -4395,8 +4395,6 @@ export const skills = {
 		},
 		async content(event, trigger, player) {
 			player.awakenSkill("mbysjiban", true);
-			// 本体觉醒会连带禁用 group；保留获得“助”的能力，觉醒本身由 awakenedSkills 防止重复。
-			player.enableSkill("mbysjiban_awake");
 			await player.addSkills("mbysranshao");
 			player.changeSkin("mbysjiban", "梦比优斯-炎之勇者");
 		},
