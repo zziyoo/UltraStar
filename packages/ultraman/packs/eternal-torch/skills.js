@@ -57,6 +57,8 @@ export const skills = {
 		selectTarget: [1, Infinity],
 		async content(event, trigger, player) {
 			game.playSkillBgm("nksslingyu");
+			await player.loseHp(1);
+			if (!player.isIn()) return;
 			for (const target of event.targets) {
 				target.addMark("nksslingyu_meita_mark", 1);
 				target.addSkill("nksslingyu_meita_distance");
@@ -68,6 +70,7 @@ export const skills = {
 		},
 		ai: {
 			order(skill, player) {
+				if (player.hp <= 1) return 0;
 				if (player.hasCard(card => get.tag(card, "damage"), "h")) {
 					return 10;
 				}
@@ -75,6 +78,7 @@ export const skills = {
 			},
 			result: {
 				player(player) {
+					if (player.hp <= 1) return -10;
 					if (player.hasCard(card => get.tag(card, "damage"), "h")) {
 						return 5;
 					}
