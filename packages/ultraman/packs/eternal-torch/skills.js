@@ -3199,6 +3199,11 @@ export const skills = {
 			isDamageCard(card) {
 				return Boolean(card && get.tag(card, "damage"));
 			},
+			isConverted(event, player, name) {
+				if (!event || (event.player && event.player !== player)) return false;
+				const card = event.card;
+				return Boolean(card && get.name(card) === name && (card.storage?.ysgsmanyue === true || event.skill === "ysgsmanyue_backup"));
+			},
 			recruitEffect(card, player, target) {
 				if (get.name(card) !== "tao" || !target || target === player || get.attitude(player, target) >= 0) return;
 				const score = lib.skill.ysgsganhua.shared.getRecruitTargetValue(player, target);
@@ -3231,7 +3236,7 @@ export const skills = {
 		},
 		enable: ["chooseToUse", "chooseToRespond"],
 		locked: true,
-		group: ["ysgsmanyue_draw"],
+		group: ["ysgsmanyue_draw", "ysgsmanyue_refill"],
 		hiddenCard(player, name) {
 			const shared = lib.skill.ysgsmanyue.shared;
 			return shared.names.includes(name) && player.hasCards("he", card => shared.isDamageCard(card));
@@ -3286,6 +3291,7 @@ export const skills = {
 							name,
 							suit: get.suit(card),
 							number: get.number(card),
+							storage: { ysgsmanyue: true },
 						};
 					},
 					async onuse(result, player) {
@@ -3328,19 +3334,43 @@ export const skills = {
 		},
 		subSkill: {
 			draw: {
-				trigger: { player: "useCard" },
+				trigger: { target: "shaUnhirt", global: ["recoverAfter", "eventNeutralized"], player: "useCardAfter" },
 				forced: true,
-				silent: true,
-				popup: false,
-				filter(event) {
-					return Boolean(event.card);
+				filter(event, player, name) {
+					const shared = lib.skill.ysgsmanyue.shared;
+					if (name === "shaUnhirt") {
+						if (!event.responded || event.shanRequired > 0) return false;
+						if (shared.isConverted(event.responded, player, "shan")) return true;
+						return ["useCard", "respond"].some(type => player.getHistory(type, evt =>
+							evt.getParent("sha") === event && shared.isConverted(evt, player, "shan")).length > 0);
+					}
+					if (name === "recoverAfter") {
+						return event.player !== player && event.source === player && event.num > 0 &&
+							shared.isConverted(event.getParent("useCard"), player, "tao");
+					}
+					if (name === "eventNeutralized") {
+						const neutralizer = event._neutralize_event;
+						const target = event.target;
+						return target && target !== player && event.card && get.type(event.card) === "trick" && get.name(event.card) !== "wuxie" &&
+							(shared.isConverted(neutralizer, player, "wuxie") || shared.isConverted(neutralizer?.getParent("useCard"), player, "wuxie"));
+					}
+					// 延时锦囊的无懈结算走判定阶段取消，而不是 eventNeutralized。
+					if (!shared.isConverted(event, player, "wuxie")) return false;
+					const judge = event.getParent()?._trigger;
+					return judge?.name === "phaseJudge" && judge.player !== player && judge.cancelled === true;
 				},
 				async content(event, trigger, player) {
-					const shared = lib.skill.ysgsmanyue.shared;
-					const hand = player.getCards("h");
-					const hasDamage = hand.some(card => shared.isDamageCard(card));
-					const hasOther = hand.some(card => !shared.isDamageCard(card));
-					await player.draw(hasDamage && hasOther ? 1 : 2);
+					await player.draw(2);
+				},
+			},
+			refill: {
+				trigger: { player: "phaseJieshuBegin" },
+				forced: true,
+				filter(event, player) {
+					return player.countCards("h") < player.maxHp;
+				},
+				async content(event, trigger, player) {
+					await player.drawTo(player.maxHp);
 				},
 			},
 		},
@@ -3912,7 +3942,7 @@ export const skills = {
 	},
 	rmgsrimian: {
 		locked: true,
-		group: ["rmgsrimian_use", "rmgsrimian_heart", "rmgsrimian_spade", "rmgsrimian_prepare", "rmgsrimian_mark"],
+		group: ["rmgsrimian_use", "rmgsrimian_heart", "rmgsrimian_spade", "rmgsrimian_gain", "rmgsrimian_mark"],
 		shared: {
 			markTags: [
 				"rmgsrimian_mark_red",
@@ -4007,25 +4037,24 @@ export const skills = {
 					lib.skill.rmgsrimian.shared.refreshMarks(player);
 				},
 			},
-			prepare: {
-				trigger: { player: "phaseZhunbeiBegin" },
+			gain: {
+				trigger: { player: "useCardAfter" },
 				forced: true,
-				locked: true,
 				filter(event, player) {
-					return player.hasSkill("rmgsrimian");
+					const suit = get.suit(event.card);
+					if (!["heart", "diamond", "spade", "club"].includes(suit)) return false;
+					return player.getHistory("useCard", evt => get.suit(evt.card) === suit)[0] === event;
 				},
 				async content(event, trigger, player) {
-					const suits = ["heart", "diamond", "spade", "club"];
-					const pile = Array.from(ui.cardPile?.childNodes || []);
-					const picked = [];
-					for (const suit of suits) {
-						const candidates = pile.filter(card => !picked.includes(card) && get.suit(card, false) === suit);
-						if (!candidates.length) continue;
-						picked.push(candidates[Math.floor(Math.random() * candidates.length)]);
+					const suit = get.suit(trigger.card);
+					const candidates = Array.from(ui.cardPile.childNodes).filter(card => {
+						const other = get.suit(card, false);
+						return ["heart", "diamond", "spade", "club"].includes(other) && other !== suit;
+					});
+					if (candidates.length) {
+						await player.gain(candidates.randomGet(), "gain2");
+						game.playSkillBgm("gs");
 					}
-					if (!picked.length) return;
-					await player.gain(picked, "gain2");
-					game.playSkillBgm("gs");
 				},
 			},
 			use: {
@@ -4143,17 +4172,23 @@ export const skills = {
 					await player.loseToDiscardpile(targets);
 					if (!player.countExpansions("yzrmgsyuzhou_yu")) player.unmarkSkill("yzrmgsyuzhou_yu");
 					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
-					const matches = Array.from(ui.cardPile.childNodes)
-						.concat(Array.from(ui.discardPile.childNodes))
-						.filter(card => get.itemtype(card) === "card" && nums.includes(get.number(card)));
-					if (matches.length) {
-						await player.gain(matches, "gain2");
-						game.log(player, "获得了", matches);
-					}
+					const result = await player.chooseControl("获得同点数的牌", "执行额外回合")
+						.set("prompt", "宇宙：请选择一项")
+						.set("ai", () => {
+							const player = get.player();
+							return player.countCards("h") < 4 ? "获得同点数的牌" : "执行额外回合";
+						}).forResult();
 					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
-					player.insertPhase("yzrmgsyuzhou");
+					if (result.control === "获得同点数的牌") {
+						const available = Array.from(ui.cardPile.childNodes)
+							.concat(Array.from(ui.discardPile.childNodes))
+							.filter(card => get.itemtype(card) === "card" && nums.includes(get.number(card)));
+						if (available.length) await player.gain(available, "gain2");
+					} else if (result.control === "执行额外回合") {
+						player.insertPhase("yzrmgsyuzhou");
+						game.log(player, "将于本回合结束后执行一个额外的回合");
+					}
 					game.playSkillBgm("gs");
-					game.log(player, "将于本回合结束后执行一个额外的回合");
 				},
 			},
 		},
@@ -4166,39 +4201,45 @@ export const skills = {
 				trigger: { player: "useCardAfter" },
 				forced: true,
 				filter(event, player) {
-					if (!player.isIn() || !event.card) return false;
-					return (event.targets ?? []).some(target => target !== player && target.isIn());
+					return player.isIn() && (event.targets ?? []).some(target => target !== player && target.isIn() && player.canCompare(target));
 				},
 				async content(event, trigger, player) {
-					const targets = [...new Set(trigger.targets ?? [])].filter(target => target !== player && target.isIn());
-					for (const target of targets) {
-						if (!player.isIn()) break;
-						if (!target.isIn()) continue;
-						game.playSkillBgm("gs");
-						await player.draw();
-						if (!player.isIn()) break;
-						if (!target.isIn() || !player.canCompare(target)) continue;
-						player.line(target);
-						const result = await player.chooseToCompare(target).set("prompt", "请选择与" + get.translation(target) + "拼点的牌").forResult();
-						const winner = result?.winner;
-						if (!player.isIn() || result?.cancelled || result?.tie || !winner || !winner.isIn()) continue;
-						const choices = winner.hp < winner.maxHp ? ["回复一点体力", "摸两张牌"] : ["摸两张牌"];
-						const control = await player
-							.chooseControl(choices)
-							.set("prompt", "日蚀：请选择“" + get.translation(winner) + "”（拼点赢的角色）执行的效果")
-							.set("winner", winner)
+					const targets = [...new Set(trigger.targets ?? [])].filter(target => target !== player && target.isIn() && player.canCompare(target));
+					if (!targets.length) return;
+					const picked = await player.chooseTarget("日蚀：选择一名角色拼点", true,
+						(card, player, target) => get.event().targets.includes(target))
+						.set("targets", targets)
+						.set("ai", target => -get.attitude(get.player(), target))
+						.forResult();
+					const target = picked.targets?.[0];
+					if (!picked.bool || !target?.isIn() || !player.isIn() || !player.canCompare(target)) return;
+					game.playSkillBgm("gs");
+					player.line(target);
+					const result = await player.chooseToCompare(target).forResult();
+					if (!player.isIn() || !result || result.cancelled || (result.bool !== true && result.bool !== false && !result.tie)) return;
+					if (result.bool) {
+						const choice = await player.chooseControl("对其造成一点伤害", "令一名角色回复一点体力并摸两张牌")
+							.set("target", target)
 							.set("ai", () => {
-								const { player, winner } = get.event();
-								if (winner.hp < winner.maxHp && winner.hp <= 2 && (winner === player || get.attitude(player, winner) > 0)) return "回复一点体力";
-								return "摸两张牌";
-							})
-							.forResult();
-						if (!player.isIn() || !winner.isIn()) continue;
-						if (control?.control === "回复一点体力") {
-							await winner.recover(1);
-						} else if (control?.control === "摸两张牌") {
-							await winner.draw(2);
+								const { player, target } = get.event();
+								return target.isIn() && get.damageEffect(target, player, player) > 0 && target.hp <= 1
+									? "对其造成一点伤害" : "令一名角色回复一点体力并摸两张牌";
+							}).forResult();
+						if (choice.control === "对其造成一点伤害") {
+							if (target.isIn()) await target.damage(1, player);
+						} else if (choice.control === "令一名角色回复一点体力并摸两张牌") {
+							const heal = await player.chooseTarget("日蚀：令一名角色回复一点体力并摸两张牌", true)
+								.set("ai", target => get.attitude(get.player(), target) * (target.isDamaged() ? 2 : 1))
+								.forResult();
+							const recipient = heal.targets?.[0];
+							if (heal.bool && recipient?.isIn()) {
+								await recipient.recover(1, player);
+								if (recipient.isIn()) await recipient.draw(2);
+							}
 						}
+					} else {
+						if (player.isIn()) await player.draw();
+						if (target.isIn()) await target.draw();
 					}
 				},
 			},
