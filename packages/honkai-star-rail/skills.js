@@ -396,6 +396,7 @@ export const skills = {
 					if (pool.length > 1) {
 						const picked = await source
 							.chooseCardButton("炽灼：选择要分配的牌", true, pool, [1, pool.length])
+							.set("allowChooseAll", true)
 							.set("ai", button => get.value(button.link, source))
 							.forResult();
 						if (!picked.bool || !picked.links?.length) return;
@@ -1154,45 +1155,12 @@ export const skills = {
 			const target = trigger.player;
 			player.setStorage("ylkanpo_round", game.roundNumber);
 			let num = 0;
-			let discardedCards = [];
-			if (player.countCards("he") > 0) {
-				const allCards = player.getCards("he");
-				const dialog = ui.create.dialog("勘破：选择要弃置的牌");
-				dialog.add([allCards, "card"]);
-				dialog.add([
-					[
-						["all", "全选"],
-						["none", "不弃置"],
-					],
-					"textbutton",
-				]);
+			if (player.countDiscardableCards(player, "he") > 0) {
 				const discardResult = await player
-					.chooseButton(dialog, true)
-					.set("filterButton", button => {
-						return button.link === "all" || button.link === "none" || get.itemtype(button.link) === "card";
-					})
-					.set("selectButton", [0, allCards.length])
-					.set("ai", button => {
-						if (button.link === "all") {
-							const totalValue = allCards.reduce((sum, c) => sum + get.value(c, player), 0);
-							return 10 - totalValue / allCards.length;
-						}
-						if (button.link === "none") return 0;
-						return 6 - get.value(button.link, player);
-					})
+					.chooseToDiscard("勘破：选择要弃置的牌（可不弃置）", "he", [1, Infinity], "allowChooseAll")
+					.set("ai", card => 6 - get.value(card, player))
 					.forResult();
-				if (discardResult.bool && discardResult.links?.length > 0) {
-					if (discardResult.links.includes("all")) {
-						num = allCards.length;
-						discardedCards = allCards;
-					} else if (!discardResult.links.includes("none")) {
-						discardedCards = discardResult.links.filter(c => get.itemtype(c) === "card");
-						num = discardedCards.length;
-					}
-					if (num > 0) {
-						await player.discard(discardedCards);
-					}
-				}
+				if (discardResult.bool) num = discardResult.cards?.length || 0;
 			}
 			const topCards = num > 0 ? get.cards(num * 2, true) : [];
 			const handCards = target.getCards("h");
