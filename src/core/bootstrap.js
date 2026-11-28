@@ -125,6 +125,9 @@ export function precontent() {
 			});
 
 			lib.characterSubstitute = lib.characterSubstitute || {};
+			lib.characterSubstitute["梦比优斯"] = [
+				["梦比优斯-炎之勇者", ["ext:奥特之星/assets/image/梦比优斯-炎之勇者.jpg"]],
+			];
 			lib.characterSubstitute["奈克瑟斯"] = [
 				["奈克瑟斯-青年型", ["ext:奥特之星/assets/image/奈克瑟斯-青年型.jpg"]],
 				["奈克瑟斯-蓝色青年型", ["ext:奥特之星/assets/image/奈克瑟斯-蓝色青年型.jpg"]],

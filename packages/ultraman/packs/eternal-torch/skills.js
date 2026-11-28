@@ -4245,4 +4245,207 @@ export const skills = {
 			},
 		},
 	},
+	mbysqixi: {
+		enable: ["chooseToUse", "chooseToRespond"],
+		group: ["mbysqixi_store", "mbysqixi_draw"],
+		marktext: "气",
+		intro: {
+			name: "气",
+			content: "expansion",
+			markcount: "expansion",
+		},
+		onremove(player) {
+			const cards = player.getExpansions("mbysqixi");
+			if (cards.length) player.loseToDiscardpile(cards);
+		},
+		shared: {
+			available(player, name) {
+				return lib.inpile.includes(name) && ["basic", "trick"].includes(get.type(name)) &&
+					!player.getHistory("useCard", evt => evt.card?.name === name).length &&
+					!player.getHistory("respond", evt => evt.card?.name === name).length;
+			},
+			options(event, player) {
+				if (!event?.filterCard) return [];
+				const cards = player.getExpansions("mbysqixi");
+				return get.inpileVCardList(info => this.available(player, info[2]))
+					.filter(info => {
+						if (info[2] === "sha" && player.hasSkill("mbysranshao") && info[3] !== "fire") return false;
+						return cards.some(card => event.filterCard(get.autoViewAs({ name: info[2], nature: info[3] }, [card]), player, event));
+					});
+			},
+		},
+		filter(event, player) {
+			return lib.skill.mbysqixi.shared.options(event, player).length > 0;
+		},
+		hiddenCard(player, name) {
+			return player.getExpansions("mbysqixi").length > 0 && lib.skill.mbysqixi.shared.available(player, name);
+		},
+		chooseButton: {
+			dialog(event, player) {
+				const dialog = ui.create.dialog("气息：选择转化的牌及一张“气”", "hidden");
+				dialog.add([lib.skill.mbysqixi.shared.options(event, player), "vcard"]);
+				dialog.add(player.getExpansions("mbysqixi"));
+				return dialog;
+			},
+			select: 2,
+			complexSelect: true,
+			filter(button, player) {
+				const selected = ui.selected.buttons;
+				const link = button.link;
+				const event = get.event().getParent();
+				const shared = lib.skill.mbysqixi.shared;
+				if (!selected.length) return Array.isArray(link) && shared.available(player, link[2]);
+				if (selected.length !== 1 || !Array.isArray(selected[0].link)) return false;
+				if (!player.getExpansions("mbysqixi").includes(link)) return false;
+				const info = selected[0].link;
+				return event.filterCard(get.autoViewAs({ name: info[2], nature: info[3] }, [link]), player, event);
+			},
+			check(button) {
+				const player = get.player();
+				if (Array.isArray(button.link)) {
+					if (get.event().getParent().type !== "phase") return 1;
+					return player.getUseValue({ name: button.link[2], nature: button.link[3] });
+				}
+				return 10 - get.value(button.link, player);
+			},
+			backup(links) {
+				const info = links.find(Array.isArray);
+				const material = links.find(link => !Array.isArray(link));
+				return {
+					position: "x",
+					selectCard: -1,
+					card: material,
+					filterCard(card, player) {
+						return card === lib.skill.mbysqixi_backup.card && player.getExpansions("mbysqixi").includes(card);
+					},
+					viewAs: { name: info[2], nature: info[3], storage: { mbysqixi: true } },
+					popname: true,
+				};
+			},
+			prompt(links) {
+				const info = links.find(Array.isArray);
+				return "气息：将一张“气”当【" + get.translation(info[2]) + "】使用或打出";
+			},
+		},
+		ai: {
+			order: 8,
+			respondSha: true,
+			respondShan: true,
+			save: true,
+			skillTagFilter(player, tag) {
+				const name = { respondSha: "sha", respondShan: "shan", save: "tao" }[tag];
+				return Boolean(name && lib.skill.mbysqixi.hiddenCard(player, name));
+			},
+			result: {
+				player(player) {
+					const dying = get.event().dying;
+					return dying ? get.attitude(player, dying) : 1;
+				},
+			},
+		},
+		subSkill: {
+			backup: {},
+			store: {
+				trigger: { global: "roundStart" },
+				direct: true,
+				filter(event, player) {
+					return player.countCards("he") > 0;
+				},
+				async content(event, trigger, player) {
+					const result = await player.chooseCard("气息：将任意张牌置于武将牌上", "he", [1, Infinity])
+						.set("allowChooseAll", true)
+						.set("ai", card => {
+							const player = get.player();
+							return player.countCards("h") - ui.selected.cards.filter(c => get.position(c) === "h").length > 2 ? 7 - get.value(card, player) : 0;
+						}).forResult();
+					if (!result.bool || !result.cards?.length) return;
+					player.logSkill("mbysqixi");
+					const next = player.addToExpansion(result.cards, player, "give");
+					next.gaintag.add("mbysqixi");
+					await next;
+				},
+			},
+			draw: {
+				trigger: { player: ["useCardAfter", "respondAfter"] },
+				forced: true,
+				filter(event) {
+					return event.skill === "mbysqixi_backup" || event.card?.storage?.mbysqixi === true;
+				},
+				async content(event, trigger, player) {
+					await player.draw();
+				},
+			},
+		},
+	},
+	mbysjiban: {
+		trigger: { player: "phaseZhunbeiBegin" },
+		forced: true,
+		juexingji: true,
+		skillAnimation: true,
+		animationColor: "fire",
+		derivation: "mbysranshao",
+		group: "mbysjiban_gain",
+		marktext: "助",
+		intro: {
+			name: "助",
+			content: "mark",
+		},
+		filter(event, player) {
+			return !player.awakenedSkills.includes("mbysjiban") && player.countMark("mbysjiban") >= 3;
+		},
+		async content(event, trigger, player) {
+			player.awakenSkill("mbysjiban", true);
+			// 本体觉醒会连带禁用 group；保留获得“助”的能力，觉醒本身由 awakenedSkills 防止重复。
+			player.enableSkill("mbysjiban_awake");
+			await player.addSkills("mbysranshao");
+			player.changeSkin("mbysjiban", "梦比优斯-炎之勇者");
+		},
+		subSkill: {
+			gain: {
+				trigger: { global: "damageEnd" },
+				direct: true,
+				filter(event, player) {
+					return event.num > 0 && event.player?.isIn();
+				},
+				async content(event, trigger, player) {
+					const target = trigger.player;
+					const result = await target.chooseBool("羁绊：是否令" + get.translation(player) + "获得一枚“助”标记？")
+						.set("source", player)
+						.set("ai", () => get.attitude(get.player(), get.event().source) > 0)
+						.forResult();
+					if (result.bool && player.isIn()) {
+						player.logSkill("mbysjiban", target);
+						player.addMark("mbysjiban", 1);
+					}
+				},
+			},
+		},
+	},
+	mbysranshao: {
+		locked: true,
+		mod: {
+			cardnature(card, player) {
+				if (get.name(card, player) === "sha") return "fire";
+			},
+			cardUsable(card, player, num) {
+				if (get.name(card, player) === "sha") return num + player.countMark("mbysjiban");
+			},
+		},
+		trigger: { source: "damageEnd" },
+		direct: true,
+		filter(event, player) {
+			return event.num > 0 && game.hasNature(event, "fire") && player.countMark("mbysjiban") > 0;
+		},
+		async content(event, trigger, player) {
+			const max = Math.min(player.countMark("mbysjiban"), game.countPlayer());
+			if (!max) return;
+			const result = await player.chooseTarget("燃烧：令至多" + max + "名角色各摸一张牌", [1, max])
+				.set("ai", target => get.attitude(get.player(), target))
+				.forResult();
+			if (!result.bool || !result.targets?.length) return;
+			const targets = result.targets.sortBySeat();
+			player.logSkill("mbysranshao", targets);
+			await game.asyncDraw(targets);
+		},
+	},
 };
