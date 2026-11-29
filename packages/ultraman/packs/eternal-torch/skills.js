@@ -3154,6 +3154,19 @@ export const skills = {
 	gychongquan: {
 		enable: "phaseUse",
 		usable: 1,
+		group: "gychongquan_compare",
+		shared: {
+			getCompareInfo(event, player) {
+				const key = event.player === player ? "num1" : event.target === player ? "num2" : null;
+				if (!key) return null;
+				const card = key === "num1" ? event.card1 : event.card2;
+				const num = event[key];
+				if (!card || !Number.isFinite(num) || num >= 13) return null;
+				const suit = get.suit(card, false);
+				if (!["spade", "heart", "club", "diamond"].includes(suit)) return null;
+				return { key, suit, max: Math.min(13 - num, player.countCards("he", card => get.suit(card, false) === suit && lib.filter.cardDiscardable(card, player, "gychongquan"))) };
+			},
+		},
 		filter(event, player) {
 			return game.hasPlayer(target => player.canCompare(target));
 		},
@@ -3165,7 +3178,9 @@ export const skills = {
 			const target = event.targets?.[0];
 			while (target?.isIn() && player.isIn()) {
 				player.line(target);
-				const { bool, tie } = (await player.chooseToCompare(target).forResult()) ?? {};
+				const result = await player.chooseToCompare(target).forResult();
+				if (!result || result.cancelled || (typeof result.bool !== "boolean" && !result.tie)) break;
+				const { bool, tie } = result;
 				if (bool && target.isIn()) {
 					await target.damage(1, player);
 				} else if (!bool && !tie && player.isIn()) {
@@ -3178,6 +3193,33 @@ export const skills = {
 					.forResult();
 				if (!goon?.bool) break;
 			}
+		},
+		subSkill: {
+			compare: {
+				trigger: { player: "compare", target: "compare" },
+				direct: true,
+				filter(event, player) {
+					return (lib.skill.gychongquan.shared.getCompareInfo(event, player)?.max ?? 0) > 0;
+				},
+				async content(event, trigger, player) {
+					const info = lib.skill.gychongquan.shared.getCompareInfo(trigger, player);
+					if (!info || info.max < 1) return;
+					const { key, suit, max } = info;
+					const other = key === "num1" ? trigger.num2 : trigger.num1;
+					const result = await player.chooseToDiscard("冲拳：弃置至多" + max + "张" + get.translation(suit) + "牌，增加等量拼点牌点数", "he", [1, max])
+						.set("filterCard", card => get.suit(card, false) === get.event().suit && lib.filter.cardDiscardable(card, get.player(), "gychongquan"))
+						.set("suit", suit)
+						.set("needed", Number.isFinite(other) ? Math.min(13, other + 1) - trigger[key] : Math.min(13, trigger[key] + 2) - trigger[key])
+						.set("ai", card => ui.selected.cards.length < get.event().needed ? 8 - get.value(card) : 0)
+						.forResult();
+					if (!result.bool || !result.cards?.length) return;
+					const num = Math.min(result.cards.length, Math.max(0, 13 - trigger[key]));
+					if (!num) return;
+					player.logSkill("gychongquan");
+					trigger[key] += num;
+					game.log(player, "的拼点牌点数+" + num);
+				},
+			},
 		},
 		ai: {
 			order: 9,
