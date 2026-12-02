@@ -28,6 +28,7 @@ const cardDefs = {
 	yao: { tags: {} },
 	huaping: { tags: {} },
 	gudingdao: { tags: {} },
+	shandian: { tags: { damage: true }, type: "delay" },
 };
 
 const lib = { skill: {}, card: cardDefs, playerOL: {}, config: {}, translate: {} };
@@ -475,7 +476,9 @@ const get = {
 		return cardDefs[card?.name]?.tags?.[tag];
 	},
 	name: card => card?.name,
-	type: card => card?.type ?? "basic",
+	type(card) {
+		return cardDefs[card?.name]?.type ?? card?.type ?? "basic";
+	},
 	itemtype(value) {
 		if (!value) return undefined;
 		if (value.isPlayer) return "player";
@@ -1152,7 +1155,18 @@ async function caseTwoSourcesSameUse() {
 	check("双来源-回收后均不再生效", record.damages[2].numBegin === 1 && sameSet(target.getCards("h"), cards));
 }
 
+/** 延时锦囊（闪电）虽然带伤害 tag，但不应触发炽灼 */
+async function caseDelayCard() {
+	const { 大丽花, 关羽 } = setup();
+	giveCards(关羽, [["h", ["sha", "tao"]]]);
+	await startPhase(大丽花);
+	const record = await useCard(大丽花, makeCard("shandian"), [关羽], { responded: true });
+	check("延时锦囊-不触发炽灼", !(record.targeted[0].triggered ?? []).includes("dlhchizhuo"), `触发=${(record.targeted[0].triggered ?? []).join()}`);
+	check("延时锦囊-不扣置牌", held(关羽).length === 0, `扩展区${held(关羽).length}张`);
+}
+
 const cases = [
+	["延时锦囊", caseDelayCard],
 	["伤害边界", caseDamageBoundaries],
 	["双来源同牌", caseTwoSourcesSameUse],
 	["1", case1],

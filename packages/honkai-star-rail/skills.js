@@ -329,7 +329,7 @@ export const skills = {
 		audio: ["ext:奥特之星/assets/audio/chizhuo1", "ext:奥特之星/assets/audio/chizhuo2"],
 		trigger: { global: "useCardToTargeted" },
 		filter(event, player) {
-			if (get.tag(event.card, "delay")) return false;
+			if (get.type(event.card) === "delay") return false;
 			if (!get.tag(event.card, "damage")) return false;
 			const target = event.target;
 			return target.countCards("hej") > 0;
