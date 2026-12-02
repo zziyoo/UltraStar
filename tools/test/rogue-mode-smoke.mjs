@@ -596,7 +596,7 @@ await check("营地奇物入口：与技能并列、直达管理页、升级落�
 	assert(card, "管理页应渲染奇物卡");
 	// 卡面按品质与效果表自动生成：当前品质 + 当前效果 + 下一品质预览 + 按当前关卡现算的升级价
 	const cardText = dump(card);
-	for (const token of ["能量核心", "普通", "摸牌阶段额外摸 1 张牌", "下一品质：稀有", "摸牌阶段额外摸 2 张牌", "升级 1110 经验"]) {
+	for (const token of ["能量核心", "普通", "准备阶段摸 1 张牌", "下一品质：稀有", "准备阶段摸 2 张牌", "升级 1110 经验"]) {
 		assert(cardText.includes(token), `卡面应显示「${token}」：${cardText}`);
 	}
 	click("返回");
@@ -1820,53 +1820,51 @@ await check("商店刷新：标题右侧按钮，点一次重掷技能与价格�
 	await flush();
 	assertEqual(lib.storage.rogueSlots[0].shopRefreshesRemaining, 0, "第二次刷完归零");
 	const exhausted = nodesWithClass("wm-rogue-shop-refresh")[0];
-	assertEqual(textOf(exhausted), "刷新 0/2", "用完仍显示 0/2（灰掉而不是藏起来）");
-	assert(exhausted.classList.contains("wm-rogue-disabled"), "用完应置灰");
-	const frozen = lib.storage.rogueSlots[0].shopOffers.map(offer => offer.id).join(",");
+	assertEqual(textOf(exhausted), "金币刷新 50（第 1 次）", "免费次数用完后显示付费金额");
+	assert(!exhausted.classList.contains("wm-rogue-disabled"), "金币充足时允许付费刷新");
+	const beforePaid = lib.storage.rogueSlots[0];
 	clickNode(exhausted);
 	await flush();
-	assertEqual(lib.storage.rogueSlots[0].shopOffers.map(offer => offer.id).join(","), frozen, "没有次数时点击不重掷");
-	assertEqual(lib.storage.rogueSlots[0].shopRefreshesRemaining, 0, "没有次数时不能再扣");
-	assert(screenText().includes("用完"), "要给出提示而不是静默失败");
+	const paid = lib.storage.rogueSlots[0];
+	assertEqual(paid.shopRefreshesRemaining, 0, "金币刷新不恢复免费次数");
+	assertEqual(paid.shopPaidRefreshCount, 1, "付费次数持久化");
+	assertEqual(paid.currency.gold, beforePaid.currency.gold - 50, "第一笔付费刷新扣 50 金币");
+	assertEqual(textOf(nodesWithClass("wm-rogue-shop-refresh")[0]), "金币刷新 70（第 2 次）", "第二次费用按 √2 增长");
 	nodesWithClass("wm-rogue-popup").forEach(node => node.remove());
 	return `重掷 ${rolled} / 次数 2 → 0`;
 });
 
-await check("商店刷新：买过技能后按钮变「本局已购买」，点击既不重掷也不补次数", async () => {
-	putRun(0, {
-		currentBattle: null,
-		level: 1,
-		skills: [],
-		currency: { gold: 9999, exp: 0 },
-		shopOffers: [
-			{ id: "rogue_extra", price: 10, sold: false },
-			{ id: "own_one", price: 10, sold: false },
-			{ id: "own_two", price: 10, sold: false },
-		],
-		shopRefreshesRemaining: cfg.SKILL_REFRESH_PER_LEVEL,
-	});
-	session();
-	click("商店");
-	clickNode(nodesWithClass("wm-rogue-shop-buy")[0]);
-	await flush();
-	const bought = lib.storage.rogueSlots[0];
-	assert(bought.shopOffers.some(offer => offer.sold), "已买一个");
-	const refresh = nodesWithClass("wm-rogue-shop-refresh")[0];
-	assertEqual(textOf(refresh), "本局已购买", "买过后刷新按钮改成已购买");
-	assert(refresh.classList.contains("wm-rogue-disabled"), "买过后刷新按钮置灰");
-	// 重掷会把新候选的 sold 全写成 false，所以买过之后必须彻底锁死，否则一局能买两个
-	const ids = bought.shopOffers.map(offer => offer.id).join(",");
-	clickNode(refresh);
-	await flush();
-	const now = lib.storage.rogueSlots[0];
-	assertEqual(now.shopOffers.map(offer => offer.id).join(","), ids, "点击不重掷");
-	assertEqual(now.shopRefreshesRemaining, cfg.SKILL_REFRESH_PER_LEVEL, "被拒时次数一点没扣");
-	assert(screenText().includes("已经购买"), "要说明为什么不能刷新");
-	nodesWithClass("wm-rogue-popup").forEach(node => node.remove());
-	clickNode(nodesWithClass("wm-rogue-shop-buy")[1]);
-	await flush();
-	assertEqual(lib.storage.rogueSlots[0].skillInventory.length, 1, "本局只能买一个技能");
-	return "已购买锁死刷新 + 购买上限未破";
+await check("技能商店：买过仍能刷新，新候选也不能再购买", async () => {
+ putRun(0, {
+  currentBattle: null, level: 1, skills: [],
+  currency: { gold: 9999, exp: 0 },
+  shopOffers: [
+   { id: "rogue_extra", price: 10, sold: false },
+   { id: "own_one", price: 10, sold: false },
+   { id: "own_two", price: 10, sold: false },
+  ],
+  shopRefreshesRemaining: cfg.SKILL_REFRESH_PER_LEVEL,
+ });
+ session();
+ click("商店");
+ clickNode(nodesWithClass("wm-rogue-shop-buy")[0]);
+ await flush();
+ const bought = lib.storage.rogueSlots[0];
+ assertEqual(bought.skillPurchasedThisRound, 1, "本局已买一件");
+ const refresh = nodesWithClass("wm-rogue-shop-refresh")[0];
+ assert(textOf(refresh).includes("刷新 2/2"), "购买后免费刷新仍显示次数");
+ assert(!refresh.classList.contains("wm-rogue-disabled"), "购买后刷新按钮应可用");
+ clickNode(refresh);
+ await flush();
+ const now = lib.storage.rogueSlots[0];
+ assertEqual(now.shopRefreshesRemaining, cfg.SKILL_REFRESH_PER_LEVEL - 1, "刷新正常扣一次");
+ assertEqual(now.skillPurchasedThisRound, 1, "刷新不能清除购买次数");
+ assert(now.shopOffers.every(offer => !offer.sold), "新候选均可显示未售");
+ clickNode(nodesWithClass("wm-rogue-shop-buy")[0]);
+ await flush();
+ assertEqual(lib.storage.rogueSlots[0].skillPurchasedThisRound, 1, "再买被拒");
+ assertEqual(lib.storage.rogueSlots[0].skillInventory.length, 1, "本局只能获得一项购买技能");
+ return "已购买后可免费刷新，但不能追加购买";
 });
 
 // 卡片进 DOM 的那一刻拍快照：首帧就已经带着最终状态，而不是挂载后才补置灰类。
@@ -2031,9 +2029,9 @@ await check("奇物商店首帧：金币 0 / 恰好 / 超过时奇物卡首帧�
 	}
 });
 
-await check("奇物商店概率：25% 基础 + 黄金罗盘 10 个百分点 = 35%，UI 与判定同源", async () => {
+await check("奇物商店概率：30% 基础 + 黄金罗盘 10 个百分点 = 40%，UI 与判定同源", async () => {
 	freshWorld();
-	assertEqual(cfg.CURIO_SHOP_RATE, 0.25, "基础概率保持 25%");
+	assertEqual(cfg.CURIO_SHOP_RATE, 0.30, "基础概率保持 30%");
 	putRun(0, {
 		mode: "endless",
 		currentBattle: null,
@@ -2045,9 +2043,9 @@ await check("奇物商店概率：25% 基础 + 黄金罗盘 10 个百分点 = 35
 	session();
 	click("商店");
 	const text = screenText();
-	assert(text.includes("有 35% 概率刷新候选"), `罗盘叠加后 UI 显示 35%：${text.slice(0, 400)}`);
+	assert(text.includes("有 40% 概率刷新候选"), `罗盘叠加后 UI 显示 40%：${text.slice(0, 400)}`);
 	assertEqual(Math.round((cfg.CURIO_SHOP_RATE + 0.1) * 100), 35, "叠加口径 = 百分点相加（只掷一次，见 rogue.test 的边界用例）");
-	return "基础 25% + 罗盘 10 = UI 35%";
+	return "基础 30% + 罗盘 10 = UI 40%";
 });
 
 await check("收藏家橱窗锁定中：技能卡仍按余额置灰，锁定不影响禁用态", async () => {
@@ -2889,7 +2887,7 @@ await check("Boss 战逐场判定：创建这一场时掷中才换单 Boss（体
 		assert(pageText.includes("奖励与关卡进度都已入账"), `缺失临时数据时的说法：${pageText.slice(0, 200)}`);
 		assert(pageText.includes("能量核心（稀有）"), `惩罚页要列出真实持有的奇物：${pageText}`);
 		assert(!pageText.includes("own_one") && !pageText.includes("点击失去这个技能"), "技能已清算，页面不再列技能卡");
-		assert(pageText.includes("摸牌阶段额外摸 2 张牌"), `奇物条目要带效果说明：${pageText}`);
+		assert(pageText.includes("准备阶段摸 2 张牌"), `奇物条目要带效果说明：${pageText}`);
 		assertEqual(nodesWithClass("wm-rogue-boss-card-action").length, 1, "每张卡都写明「点击失去…」的操作提示");
 		// 挑奇物：点卡片即确认，删除立刻落盘
 		click("能量核心（稀有）");
@@ -3712,7 +3710,7 @@ await check("奇物商店：候选展示、购买后保留已购卡、同场限�
 	// （第 2 关胜利经验 floor(20×√2)=28，升级价 = 10×28 = 280；这一档 exp 为 0，所以按钮置灰）
 	const manageText = dump(manage);
 	// 当前效果与下一品质效果都按效果表自动生成，句式统一
-	for (const token of ["能量核心", "普通", "摸牌阶段额外摸 1 张牌", "下一品质：稀有", "摸牌阶段额外摸 2 张牌", "升级 280 经验（持有 0）"]) {
+	for (const token of ["能量核心", "普通", "准备阶段摸 1 张牌", "下一品质：稀有", "准备阶段摸 2 张牌", "升级 280 经验（持有 0）"]) {
 		assert(manageText.includes(token), `管理页卡面应显示「${token}」：${manageText}`);
 	}
 	assert(nodesWithClass("wm-rogue-curio-up")[0].classList.contains("wm-rogue-disabled"), "经验不足时升级按钮置灰");
@@ -3745,8 +3743,8 @@ await check("奇物管理页：点升级真的升一档、原位重绘，史诗�
 	assertEqual(saved.currency.exp, 5000 - 1110, "扣掉 1110 经验");
 	// 原位重绘：卡面自己变成稀有档的样子，没有重开页面
 	let text = dump(cardOf("能量核心"));
-	assert(text.includes("稀有") && text.includes("摸牌阶段额外摸 2 张牌"), `卡面应重绘成稀有档：${text}`);
-	assert(text.includes("下一品质：史诗") && text.includes("摸牌阶段额外摸 4 张牌"), `下一档预览跟上：${text}`);
+	assert(text.includes("稀有") && text.includes("准备阶段摸 2 张牌"), `卡面应重绘成稀有档：${text}`);
+	assert(text.includes("下一品质：史诗") && text.includes("准备阶段摸 4 张牌"), `下一档预览跟上：${text}`);
 	assert(text.includes(`升级 ${1110 * 1} 经验`), `价签按当前档重算：${text}`);
 	assertEqual(nodesWithClass("wm-rogue-curio-manage").length, 2, "页面没被重开（还是这两张卡）");
 	// 再升一档到史诗：按钮整个拿掉，只留「已达最高品质」
@@ -3756,7 +3754,7 @@ await check("奇物管理页：点升级真的升一档、原位重绘，史诗�
 	assertEqual(saved.curioQuality.energy_core, "epic", "再升到史诗");
 	assertEqual(saved.currency.exp, 5000 - 1110 * 2, "第二次也扣钱");
 	text = dump(cardOf("能量核心"));
-	assert(text.includes("史诗") && text.includes("摸牌阶段额外摸 4 张牌"), `史诗档卡面：${text}`);
+	assert(text.includes("史诗") && text.includes("准备阶段摸 4 张牌"), `史诗档卡面：${text}`);
 	assert(text.includes("已达最高品质"), `链尾写「已达最高品质」：${text}`);
 	const maxBtn = nodesWithClass("wm-rogue-curio-up")[0];
 	assert(maxBtn.classList.contains("wm-rogue-hidden"), "链尾的升级按钮要藏起来（`.wm-rogue-hidden` 必须有 display:none 规则压得住按钮的 inline-flex）");
@@ -3942,12 +3940,12 @@ await check("奇物详情：完整升级路线（初始 / 每档 / 最高品质�
 	const core = detailOf("能量核心");
 	assertEqual(
 		JSON.stringify(core.names),
-		JSON.stringify(["【普通】 初始", "【稀有】", "【史诗】"]),
+		JSON.stringify(["【普通】", "【稀有】", "【史诗】"]),
 		`档位名：${core.names.join(" / ")}`,
 	);
 	assertEqual(
 		JSON.stringify(core.effects),
-		JSON.stringify(["摸牌阶段额外摸 1 张牌", "摸牌阶段额外摸 2 张牌", "摸牌阶段额外摸 4 张牌"]),
+		JSON.stringify(["准备阶段摸 1 张牌", "准备阶段摸 2 张牌", "准备阶段摸 4 张牌"]),
 		`每档的实际数值：${core.effects.join(" / ")}`,
 	);
 	assert(core.text.includes("能量核心") && core.text.includes("初始品质：普通"), `头部有名称与初始品质：${core.text}`);
@@ -3961,7 +3959,7 @@ await check("奇物详情：完整升级路线（初始 / 每档 / 最高品质�
 	assertEqual(watch.names.length, 1, `史诗起手没有后续档位：${watch.names.join(" / ")}`);
 	// 记忆棱镜：稀有起步两档，事件经验加成幅度逐档给（文案一律由统一效果表生成）
 	const prism = detailOf("记忆棱镜");
-	assertEqual(JSON.stringify(prism.names), JSON.stringify(["【稀有】 初始", "【史诗】"]), `记忆棱镜档位：${prism.names.join(" / ")}`);
+	assertEqual(JSON.stringify(prism.names), JSON.stringify(["【稀有】", "【史诗】"]), `记忆棱镜档位：${prism.names.join(" / ")}`);
 	assertEqual(
 		JSON.stringify(prism.effects),
 		JSON.stringify(["从随机事件中获得的经验奖励额外增加 25%", "从随机事件中获得的经验奖励额外增加 50%"]),
@@ -4040,7 +4038,7 @@ await check("图鉴事件描述：裂隙三档/古代遗迹三门按 config 展�
 	// 虫洞：跳关与奖励口径照实写在图鉴里（数字读事件数据，不在这里抄第二份）
 	const wormhole = openDetail("虫洞");
 	const skipLevels = eventsData.events.wormhole.choices[0].reward.skipLevels;
-	assert(wormhole.some(line => line.includes(`跳过 ${skipLevels} 关`) && line.includes("并获得期间的全部金币与经验")),
+	assert(wormhole.some(line => line.includes(`跳过 ${skipLevels} 关`) && line.includes("并获得期间的 2 倍金币与经验")),
 		`虫洞应写明跳关与奖励口径：${wormhole.join(" / ")}`);
 	assert(!wormhole.includes("无奖励"), `虫洞不该显示无奖励：${wormhole.join(" / ")}`);
 	// 记忆回廊：深入记忆的两支概率照实写全（含失手），失手的「最多扣光」安全口径也要写进去；
@@ -4124,7 +4122,7 @@ await check("战斗接入：奇物在建局时挂 rogue_curio 并写入效果总
 		JSON.stringify(game.me.storage.rogue_curio),
 		JSON.stringify({
 			extraPhase: 1,
-			extraDraw: 4,
+			prepareDraw: 4,
 			dyingSave: 0,
 			dyingRecoverToRatio: 0,
 			roundHeal: 0,
@@ -4134,14 +4132,14 @@ await check("战斗接入：奇物在建局时挂 rogue_curio 并写入效果总
 			unrespondableLowHp: 1,
 			unrespondableCardDamage: 1,
 			hurtDamageNext: 0,
-			hurtDamageRound: 0,
+			hurtDamageNextTurn: 0,
 			hurtDamageGame: 1,
 			dyingRecallChance: 0.5,
-			killGainMaxHp: 1,
+			killGainMaxHp: 2,
 			killHeal: 0,
 			killHealToMax: 1,
-			killDrawToMaxHp: 0,
-			killDrawMaxHp: 1,
+			killDrawToMaxHp: 1,
+			killDrawMaxHp: 0,
 			skillSacrifice: 0,
 			// 本轮新增的战斗内键：这一场没带星穹壁垒 / 万象武装匣，照表写 0，形状保持稳定
 			highDamageMin: 0,
@@ -4149,7 +4147,7 @@ await check("战斗接入：奇物在建局时挂 rogue_curio 并写入效果总
 			highDamageDraw: 0,
 			battleTempSkill: 0,
 		}),
-		"storage 按当前品质写满每一张战斗内键（史诗能量核心 +4；稀有血怒核心带体力闸门与牌伤害 +1；史诗反击护符走本局那档；回响之铃的概率键要保留小数 0.5；史诗破碎王冠走「回复至上限 + 摸上限张」；幸运石是结算类不进 storage；故人的心这一场没带所以筹码键是 0；本轮新增的星穹壁垒/万象武装匣键也按 0 写满）"
+		"storage 按当前品质写满每一张战斗内键（史诗能量核心 +4；稀有血怒核心带体力闸门与牌伤害 +1；史诗反击护符走本局那档；回响之铃的概率键要保留小数 0.5；史诗破碎王冠走「上限 +2 / 回复至上限 / 补摸至上限」；幸运石是结算类不进 storage；故人的心这一场没带所以筹码键是 0；本轮新增的星穹壁垒/万象武装匣键也按 0 写满）"
 	);
 	assertEqual(lib.hookmap.phaseBegin, true, "额外出牌阶段时机已登记");
 	assertEqual(lib.hookmap.phaseDrawBegin2, true, "摸牌时机已登记");
@@ -4169,12 +4167,12 @@ await check("战斗接入：奇物在建局时挂 rogue_curio 并写入效果总
 	assert(!!game.me.marks.rogue_curio, "应挂上「奇物」徽记");
 	tapMark(game.me.marks.rogue_curio);
 	const curioText = screenText();
-	for (const token of ["奇物", "能量核心（史诗）", "摸牌阶段额外摸 4 张牌", "幸运石（稀有）", "经验获取 +10%", "破损怀表（史诗）",
+	for (const token of ["奇物", "能量核心（史诗）", "准备阶段摸 4 张牌", "幸运石（稀有）", "经验获取 +10%", "破损怀表（史诗）",
 		"狂战徽章（稀有）", "每回合首次造成伤害后，本回合你造成的伤害 +1",
 		"血怒核心（稀有）", "体力低于体力上限的一半（向上取整）时，你使用的牌无法被响应，且此牌造成的伤害 +1",
 		"反击护符（史诗）", "当你受到伤害后，本局游戏你造成的伤害 +1",
 		"回响之铃（普通）", "当你进入濒死状态时，有 50% 的概率获得本局游戏你使用过且位于弃牌堆的牌",
-		"破碎王冠（史诗）", "你杀死一名角色后，你增加 1 点体力上限并回复体力至上限，然后摸体力上限张牌"]) {
+		"破碎王冠（史诗）", "你杀死一名角色后，你增加 2 点体力上限并回复体力至上限，然后摸牌至体力上限"]) {
 		assert(curioText.includes(token), `奇物面板应显示「${token}」：${curioText.slice(0, 600)}`);
 	}
 	assertEqual(nodesWithClass("wm-rogue-stat-panel").length, 1, "奇物面板复用属性面板的版式");
@@ -4530,8 +4528,8 @@ await check("技能橱窗：最后一张买完立即解锁，当前卡保留，�
 		assertEqual(slot.shopOffers.length, 3, "当前批次不重掷");
 		assert(slot.shopOffers.every(offer => offer.sold === true), "三张都显示已购买");
 		const refresh = nodesWithClass("wm-rogue-shop-refresh")[0];
-		assertEqual(textOf(refresh), "本批已售罄", "刷新按钮改成整批售罄");
-		assert(refresh.classList.contains("wm-rogue-disabled"), "刷新按钮置灰");
+		assert(textOf(refresh).includes("刷新 2/2"), "售罄后可免费刷新");
+		assert(!refresh.classList.contains("wm-rogue-disabled"), "售罄后刷新按钮不置灰");
 		// 重新锁定：被拒绝，图标保持开锁
 		clickNode(nodesWithClass("wm-rogue-shop-lock")[0]);
 		await flush();
@@ -4539,19 +4537,14 @@ await check("技能橱窗：最后一张买完立即解锁，当前卡保留，�
 		assertEqual(lib.storage.rogueSlots[0].skillShopLocked, false, "不能重新锁上售罄批次");
 		assertEqual(textOf(nodesWithClass("wm-rogue-shop-lock")[0]), "🔓", "图标保持开锁");
 		nodesWithClass("wm-rogue-popup").forEach(node => node.remove());
-		// 刷新仍被整批售罄/购买额度拒绝
+		// 尚未主动刷新，因此本批售罄卡依旧留在货架；购买后刷新行为由单独测试覆盖
 		const ids = lib.storage.rogueSlots[0].shopOffers.map(offer => offer.id).join(",");
-		clickNode(nodesWithClass("wm-rogue-shop-refresh")[0]);
-		await flush();
-		assertEqual(lib.storage.rogueSlots[0].shopOffers.map(offer => offer.id).join(","), ids, "刷新被拒，候选不变");
-		assertEqual(lib.storage.rogueSlots[0].shopRefreshesRemaining, cfg.SKILL_REFRESH_PER_LEVEL, "刷新被拒，次数不变");
-		nodesWithClass("wm-rogue-popup").forEach(node => node.remove());
 		// 读档：已购买卡不重掷、不重复购买，刷新仍被拒
 		session();
 		click("商店");
 		assertEqual(lib.storage.rogueSlots[0].shopOffers.map(offer => offer.id).join(","), ids, "读档后三张已购买卡原样保留");
 		assertEqual(textOf(nodesWithClass("wm-rogue-shop-lock")[0]), "🔓", "读档后仍是解锁");
-		assertEqual(textOf(nodesWithClass("wm-rogue-shop-refresh")[0]), "本批已售罄", "读档后刷新仍置灰");
+		assert(textOf(nodesWithClass("wm-rogue-shop-refresh")[0]).includes("刷新 2/2"), "读档后仍允许主动刷新");
 		clickNode(nodesWithClass("wm-rogue-shop-buy")[0]);
 		await flush();
 		assertEqual(lib.storage.rogueSlots[0].skills.length, 0, "读档后点已购买卡不重复购买");
@@ -4571,13 +4564,13 @@ await check("技能橱窗：最后一张买完立即解锁，当前卡保留，�
 		assertEqual(fresh.length, cfg.SKILL_OFFER_COUNT, "下一关重新摇满候选");
 		assert(fresh.every(offer => offer.sold === false), "新候选全是未购买");
 		assertEqual(textOf(nodesWithClass("wm-rogue-shop-refresh")[0]), `刷新 ${cfg.SKILL_REFRESH_PER_LEVEL}/${cfg.SKILL_REFRESH_PER_LEVEL}`, "刷新次数恢复");
-		return "最后一张解锁 / 当前卡保留 / 禁止重锁与刷新 / 读档不重复 / 下一关刷新";
+		return "最后一张解锁 / 当前卡保留 / 禁止重锁 / 可主动刷新 / 读档不重复 / 下一关刷新";
 	} finally {
 		Math.random = originalRandom;
 	}
 });
 
-await check("技能橱窗旧档：全售罄只解锁保留卡片，读档/重进/刷新都不能提前换货", async () => {
+await check("技能橱窗旧档：全售罄只解锁保留卡片，主动刷新前读档/重进不换货", async () => {
 	const originalRandom = Math.random;
 	try {
 		Math.random = () => 0.999;
@@ -4603,14 +4596,10 @@ await check("技能橱窗旧档：全售罄只解锁保留卡片，读档/重进
 		assertEqual(textOf(nodesWithClass("wm-rogue-shop-lock")[0]), "🔓", "锁图标是开锁");
 		assert(nodesWithClass("wm-rogue-shop-buy").every(node => textOf(node) === "已购买"), "三张都显示已购买");
 		const refresh = nodesWithClass("wm-rogue-shop-refresh")[0];
-		assertEqual(textOf(refresh), "本批已售罄", "刷新按钮按整批售罄置灰");
-		assert(refresh.classList.contains("wm-rogue-disabled"), "刷新按钮禁用");
+		assert(textOf(refresh).includes("刷新 2/2"), "旧档售罄后可主动刷新");
+		assert(!refresh.classList.contains("wm-rogue-disabled"), "未锁定即可刷新");
 		const ids = lib.storage.rogueSlots[0].shopOffers.map(offer => offer.id).join(",");
-		clickNode(refresh);
-		await flush();
-		assertEqual(lib.storage.rogueSlots[0].shopOffers.map(offer => offer.id).join(","), ids, "手动刷新不能提前换货");
-		assertEqual(lib.storage.rogueSlots[0].shopRefreshesRemaining, cfg.SKILL_REFRESH_PER_LEVEL, "刷新被拒不扣次数");
-		nodesWithClass("wm-rogue-popup").forEach(node => node.remove());
+		// 不点击刷新时，存档不会擅自重掷候选。
 		// 重新进入商店（读档/重进）也不重掷
 		session();
 		click("商店");
@@ -4630,7 +4619,7 @@ await check("技能橱窗旧档：全售罄只解锁保留卡片，读档/重进
 		const fresh = lib.storage.rogueSlots[0].shopOffers;
 		assertEqual(fresh.length, cfg.SKILL_OFFER_COUNT, "胜利后重摇新候选");
 		assert(fresh.every(offer => offer.sold === false), "新候选全是未购买");
-		return "旧档只解锁 / 保留卡片 / 禁刷新 / 胜利后才换货";
+		return "旧档只解锁 / 保留卡片 / 可主动刷新 / 未刷新时胜利才换货";
 	} finally {
 		Math.random = originalRandom;
 	}
@@ -5143,7 +5132,10 @@ await check("虫洞：进洞跳过十关、期间基础奖励入账，最高记�
 	const pending = eventManager.buildPendingEvent("wormhole", jumpFrom - 1, () => 0, 1, {
 		level: jumpFrom, statLevels: base.stats, curios: [], run: { ...base, level: jumpFrom },
 	});
-	const expect = { gold: pending.choices[0].reward.gold, exp: pending.choices[0].reward.exp };
+	const baseReward = rewardsData.sumEndlessRewards(jumpFrom, 10);
+	const expect = { gold: baseReward.gold * 2, exp: baseReward.exp * 2 };
+	assertEqual(pending.choices[0].reward.gold, expect.gold, "虫洞金币为跳过十关基础奖励两倍");
+	assertEqual(pending.choices[0].reward.exp, expect.exp, "虫洞经验为跳过十关基础奖励两倍");
 	// 这一局是从存档页进来的（读档优先回事件页）：先把纪录摆在前一关，好验「记到跳过的最后一关」
 	lib.storage.rogueBestEndless = { level: jumpFrom - 1, characterId: "迪迦", updatedAt: 1 };
 	putRun(0, { mode: "endless", level: jumpFrom, currency: { gold: 0, exp: 0 }, pendingEvent: pending });

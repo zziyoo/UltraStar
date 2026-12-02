@@ -100,8 +100,8 @@ function curioDealtDamageBonus(player, event) {
 	if ((storage.hurtDamageGame || 0) > 0 && player.rogueCurioCounterGame) {
 		bonus += storage.hurtDamageGame;
 	}
-	if ((storage.hurtDamageRound || 0) > 0 && samePhase(player.rogueCurioCounterPhase, phase)) {
-		bonus += storage.hurtDamageRound;
+	if ((storage.hurtDamageNextTurn || 0) > 0 && samePhase(player.rogueCurioCounterPhase, phase)) {
+		bonus += storage.hurtDamageNextTurn;
 	}
 	if ((storage.hurtDamageNext || 0) > 0 && player.rogueCurioCounterNext) {
 		bonus += storage.hurtDamageNext;
@@ -137,6 +137,7 @@ export const helpers = {
 	// 复制来的技能由 battle.js 的 grantSkills 挂好，这里只负责在 Boss 身边多一枚可点的徽记；
 	// storage 里是这一场已定死的技能 id 列表（与 abyss_affix / rogue_stat 同一套做法）。
 	rogue_copy: {
+		charlotte: true,
 		forced: true,
 		mark: true,
 		marktext: "复制技能",
@@ -153,6 +154,7 @@ export const helpers = {
 		},
 	},
 	rogue_stat: {
+		charlotte: true,
 		// 一个技能可以同时挂多个时机与 mod
 		trigger: { player: "phaseDrawBegin2", source: "damageBegin1" },
 		mod: {
@@ -205,9 +207,10 @@ export const helpers = {
 	},
 	// 奇物的战斗内效果载体（curioManager.sumCurioEffects 按当前品质算出的总表，由 battle.js 建局时一次写进 storage）：
 	// 破损怀表（游戏开始时额外出牌阶段，照官方「当先」的 phaseList.splice 写法）、
-	// 能量核心（摸牌 +1）、气息腰带（每局首次濒死回复）、剩饭（每轮结束回血；升到史诗改每回合）。
+	// 能量核心（准备阶段摸牌，按品质 +1/+2/+4）、气息腰带（每局首次濒死回复）、剩饭（每轮结束回血；升到史诗改每回合）。
 	// 结算类效果（幸运石的经验加成、诅咒金币的金币加成）不走这里，由 reward.js 胜利结算时用 curioManager.getBonus 现查。
 	rogue_curio: {
+		charlotte: true,
 		trigger: {
 			// phaseEnd 是「这个玩家的整个回合走完」的时机（本体在 phaseList 跑完后 trigger 一次），
 			// roundEnd 才是全场一轮结束——剩饭的史诗档换的就是这两者。
@@ -215,7 +218,7 @@ export const helpers = {
 			// damageBegin1 加伤、damage 用来认出「本回合的首次造成伤害」。
 			// useCard = 回响之铃的账本（只记「使用」，打出/响应走 respond 事件，不记账）；
 			// source: die = 破碎王冠认「我杀死了谁」（自伤致死不算，见 filter）。
-			player: ["phaseBegin", "phaseDrawBegin2", "dying", "phaseEnd", "damageEnd", "useCard"],
+			player: ["phaseBegin", "phaseZhunbeiBegin", "dying", "phaseEnd", "damageEnd", "useCard"],
 			source: ["damageBegin1", "damage", "die"],
 			global: "roundEnd",
 		},
@@ -255,11 +258,12 @@ export const helpers = {
 		filter(event, player, triggername) {
 			const storage = player.storage.rogue_curio ?? {};
 			if (triggername === "phaseBegin") {
-				// 游戏开始时：整局的第一个回合开始才给额外阶段（自身只给一次）
-				return !player.storage.rogue_curio_watch && game.phaseNumber <= 1 && (storage.extraPhase || 0) > 0;
+				// 怀表在开局插阶段；反击护符稀有档在受伤后下一次自己的回合开始时激活。
+				return (!player.storage.rogue_curio_watch && game.phaseNumber <= 1 && (storage.extraPhase || 0) > 0)
+					|| ((storage.hurtDamageNextTurn || 0) > 0 && player.rogueCurioCounterPending === true);
 			}
-			if (triggername === "phaseDrawBegin2") {
-				return !event.numFixed && (storage.extraDraw || 0) > 0;
+			if (triggername === "phaseZhunbeiBegin") {
+				return (storage.prepareDraw || 0) > 0;
 			}
 			if (triggername === "dying") {
 				// 气息腰带（每局只救一次）与回响之铃（每次濒死都掷）共用这一个时机：
@@ -286,7 +290,7 @@ export const helpers = {
 				// 反击护符：受到伤害后上一层 buff。当前品质下三档只有一个键存在（qualityEffects 整份替换），
 				// 所以「不累加」天然成立；反复受伤也只是把同一层重新按上
 				return event.num > 0
-					&& (storage.hurtDamageNext || 0) + (storage.hurtDamageRound || 0) + (storage.hurtDamageGame || 0) > 0;
+					&& (storage.hurtDamageNext || 0) + (storage.hurtDamageNextTurn || 0) + (storage.hurtDamageGame || 0) > 0;
 			}
 			if (triggername === "damage") {
 				// 狂战徽章要的是「首次造成伤害**后**」，所以第一下之前不该武装——已经武装过本回合就不再重复
@@ -305,13 +309,20 @@ export const helpers = {
 		async content(event, trigger, player) {
 			const storage = player.storage.rogue_curio ?? {};
 			if (event.triggername === "phaseBegin") {
-				player.storage.rogue_curio_watch = true;
-				// 官方「当先」同款：把额外出牌阶段插进当前回合的阶段列表开头
-				for (let i = 0; i < (storage.extraPhase || 0); i++) {
-					trigger.phaseList.splice(trigger.num, 0, "phaseUse|rogue_curio");
+				// 稀有反击护符：仅在下一次自己的回合激活，按同一个回合对象判整回合加伤。
+				if ((storage.hurtDamageNextTurn || 0) > 0 && player.rogueCurioCounterPending === true) {
+					player.rogueCurioCounterPhase = trigger;
+					player.rogueCurioCounterPending = false;
 				}
-			} else if (event.triggername === "phaseDrawBegin2") {
-				trigger.num += storage.extraDraw || 0;
+				// 怀表额外出牌阶段仅开局插一次，不被反击护符的触发重复执行。
+				if (!player.storage.rogue_curio_watch && game.phaseNumber <= 1 && (storage.extraPhase || 0) > 0) {
+					player.storage.rogue_curio_watch = true;
+					for (let i = 0; i < (storage.extraPhase || 0); i++) {
+						trigger.phaseList.splice(trigger.num, 0, "phaseUse|rogue_curio");
+					}
+				}
+			} else if (event.triggername === "phaseZhunbeiBegin") {
+				await player.draw(storage.prepareDraw || 0);
 			} else if (event.triggername === "dying") {
 				// 气息腰带：每局游戏首次濒死，回复目标数据驱动——写了比例就回「体力上限 × 比例」，否则固定回 1
 				if ((storage.dyingSave || 0) > 0 && !player.storage.rogue_curio_belt) {
@@ -362,13 +373,12 @@ export const helpers = {
 			} else if (event.triggername === "phaseEnd") {
 				await player.recover(storage.turnHeal || 0);
 			} else if (event.triggername === "damageEnd") {
-				// 反击护符上 buff：三个记号都是「赋值」而不是「累加」，所以挨多少次打都只有一层
-				const phase = phaseOf(trigger);
+				// 反击护符三个档位均不叠层：稀有档只预约下一次自己的回合。
 				if ((storage.hurtDamageNext || 0) > 0) {
 					player.rogueCurioCounterNext = true;
 				}
-				if ((storage.hurtDamageRound || 0) > 0) {
-					player.rogueCurioCounterPhase = phase;
+				if ((storage.hurtDamageNextTurn || 0) > 0) {
+					player.rogueCurioCounterPending = true;
 				}
 				if ((storage.hurtDamageGame || 0) > 0) {
 					player.rogueCurioCounterGame = true;

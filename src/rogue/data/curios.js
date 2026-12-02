@@ -18,7 +18,7 @@
 //                   品质键只能是初始品质之后的档位，不写的品质表示效果与上一档相同。
 //                   允许每件奇物有自己的升级曲线（不要写成「初始效果 ×N」）
 //                     extraPhase      游戏开始时获得 N 个额外的出牌阶段（战斗内，破损怀表）
-//                     extraDraw       摸牌阶段额外摸 N 张牌（战斗内，能量核心）
+//                     prepareDraw     准备阶段摸 N 张牌（战斗内，能量核心）
 //                     dyingSave       每局游戏首次进入濒死时回复体力至 1（战斗内，气息腰带；N 即次数）
 //                     dyingRecoverToRatio
 //                                     濒死回复到「体力上限 × N（向上取整）」而不是固定回 1
@@ -35,7 +35,7 @@
 //                                        unrespondableLowHp=1 表示只在「体力低于体力上限的一半（向上取整）」时生效；
 //                                        unrespondableCardDamage=N 表示同时「此牌造成的伤害 +N」
 //                     hurtDamageNext   受到伤害后，你下一次造成的伤害 +N（战斗内，反击护符）
-//                     hurtDamageRound  受到伤害后，本回合你造成的伤害 +N（战斗内，反击护符稀有档）
+//                     hurtDamageNextTurn  受到伤害后，你下个回合内造成的伤害 +N（战斗内，反击护符稀有档）
 //                     hurtDamageGame   受到伤害后，本局游戏你造成的伤害 +N（战斗内，反击护符史诗档）
 //                                        上面三档都只加一层，反复受伤不会越叠越高
 //                     extraCurioShopChance
@@ -124,10 +124,10 @@ export const curios = {
 		image: "extension/奥特之星/assets/curios/energy_core.png",
 		rarity: "common",
 		priceMultiplier: 1,
-		effect: { extraDraw: 1 },
+		effect: { prepareDraw: 1 },
 		qualityEffects: {
-			rare: { extraDraw: 2 },
-			epic: { extraDraw: 4 },
+			rare: { prepareDraw: 2 },
+			epic: { prepareDraw: 4 },
 		},
 	},
 	leftover_rice: {
@@ -203,7 +203,7 @@ export const curios = {
 		priceMultiplier: 1,
 		effect: { hurtDamageNext: 1 },
 		qualityEffects: {
-			rare: { hurtDamageRound: 1 },
+			rare: { hurtDamageNextTurn: 1 },
 			epic: { hurtDamageGame: 1 },
 		},
 	},
@@ -257,7 +257,7 @@ export const curios = {
 		effect: { killGainMaxHp: 1, killHeal: 1 },
 		qualityEffects: {
 			rare: { killGainMaxHp: 1, killHeal: 1, killDrawToMaxHp: 1 },
-			epic: { killGainMaxHp: 1, killHealToMax: 1, killDrawMaxHp: 1 },
+			epic: { killGainMaxHp: 2, killHealToMax: 1, killDrawToMaxHp: 1 },
 		},
 	},
 	gluttonous_box: {
@@ -316,13 +316,13 @@ export const curios = {
 		priceMultiplier: 1,
 		effect: { skillSacrifice: 1 },
 	},
-	// 以下两件先用既有奇物图占位（正式配图后续替换，见 README 的素材清单）。
+	// 以下两件使用各自的专属奇物图。
 	// 星穹壁垒：阈值与减伤分开写，机制技只认数据；史诗档在同一触发里再摸两张。
 	star_dome_barrier: {
 		id: "star_dome_barrier",
 		name: "星穹壁垒",
 		description: "星穹为壁，微光成垒。纵有千钧之势，亦难越此一线。",
-		image: "extension/奥特之星/assets/curios/breath_belt.png",
+		image: "extension/奥特之星/assets/curios/starvault_bulwark.png",
 		rarity: "rare",
 		priceMultiplier: 1,
 		effect: { highDamageMin: 2, highDamageReduce: 1 },
@@ -336,7 +336,7 @@ export const curios = {
 		id: "myriad_armory",
 		name: "万象武装匣",
 		description: "匣藏万象，随取随用。旧刃新锋，皆可为我一战。",
-		image: "extension/奥特之星/assets/curios/hungry_box.png",
+		image: "extension/奥特之星/assets/curios/armory_cache.png",
 		rarity: "epic",
 		priceMultiplier: 1,
 		effect: { battleTempSkill: 1 },

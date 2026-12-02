@@ -690,6 +690,31 @@ export const skills = {
 				const used = player.storage.wlgswl_turn === game.phaseNumber ? player.getStorage("wlgswl_used") : [];
 				return [...new Set([...used, ...player.getHistory("gain", event => event.getParent()?.name === "wlgswl_gain").flatMap(event => event.cards.map(card => card.name))])];
 			},
+			getDiscardSource(event, card) {
+				const parent = event.getParent?.();
+				const related = parent?.name === "orderingDiscard" ? parent.relatedEvent || parent.getParent() : null;
+				const players = [...new Set([...(game.players ?? []), ...(game.dead ?? []), ...(game.additionaldead ?? [])])];
+				const contains = loss => Boolean(loss && ["hs", "es", "js", "ss", "xs", "cards2"].some(key => loss[key]?.includes(card)));
+				for (const current of players) {
+					if (contains(event.getl?.(current))) return current;
+				}
+				if (event.name === "lose" && event.player && contains(event)) return event.player;
+				if (!related) return null;
+				for (const current of players) {
+					const losses = current.getAllHistory("lose", loss => {
+						if (!contains(loss)) return false;
+						for (let evt = loss; evt; ) {
+							if (evt === related) return true;
+							const next = evt.getParent?.();
+							if (!next || next === evt || next.name === "game") break;
+							evt = next;
+						}
+						return false;
+					});
+					if (losses.length) return current;
+				}
+				return null;
+			},
 			isFutureGainable(player, card) {
 				if (!player.isIn() || !player.hasSkill("wlgswl") || get.itemtype(card) !== "card" || get.position(card, true) !== "d" || !card.name) return false;
 				if (this.getUsed(player).includes(card.name) || player.getCards("h").some(hand => hand.name === card.name)) return false;
@@ -714,8 +739,19 @@ export const skills = {
 						player.setStorage("wlgswl_turn", game.phaseNumber);
 						player.setStorage("wlgswl_used", used);
 						game.playSkillBgm("gs");
-						await player.gain(card, "gain2");
-						game.log(player, "获得了", card);
+						const source = lib.skill.wlgswl.shared.getDiscardSource(trigger, card);
+						if (source?.isIn()) {
+							const result = await player.chooseControl("获得此牌", "令来源摸一张牌")
+								.set("prompt", "未来：" + get.translation(card) + "（来源：" + get.translation(source) + "）")
+								.set("source", source)
+								.set("ai", () => get.attitude(get.player(), get.event().source) > 0 && get.event().source !== get.player() ? "令来源摸一张牌" : "获得此牌")
+								.forResult();
+							if (result.control === "令来源摸一张牌") {
+								if (source.isIn()) await source.draw();
+								continue;
+							}
+						}
+						if (player.isIn() && get.position(card, true) === "d") await player.gain(card, "gain2");
 					}
 				},
 			},

@@ -191,4 +191,13 @@ export const characters = {
 		img: "extension/奥特之星/assets/image/日蚀高斯.jpg",
 		dieAudios: ["ext:奥特之星/assets/audio/dieaudio/那位大人.mp3"],
 	},
+	梦比优斯: {
+		sex: "male",
+		group: "ao",
+		hp: 4,
+		skills: ["mbysqixi", "mbysjiban"],
+		names: "null|梦比优斯",
+		img: "extension/奥特之星/assets/image/梦比优斯.jpg",
+		dieAudios: ["ext:奥特之星/assets/audio/dieaudio/那位大人.mp3"],
+	},
 };

@@ -604,7 +604,7 @@ const EVENT_REWARD_KEYS = [
 	"curio", "skill", "statUp", "statDown",
 	// 跳关（虫洞）：构建期把「接下来 N 关」的基础奖励并进 gold/exp，结算层按它推关卡；
 	// 它会连同定死的 gold/exp 一起写进存档
-	"skipLevels",
+	"skipLevels", "skipRewardMultiplier",
 	// 只在构建期出现的两个键：掷定给哪一件奇物、掷不到时补几倍基准经验，
 	// 落档前一定被展开成 curio(具体 id) + 固定 exp，不会进存档
 	"curioRarity", "expIfNoCurioByWin",
@@ -691,6 +691,10 @@ check("事件配置：结构与字段合法、奖励键与引用有效", () => {
 				const skip = reward?.skipLevels;
 				if (skip !== undefined && !(Number.isInteger(skip) && skip > 0)) {
 					problems.push(`${key} 第${index + 1}个选项: skipLevels 应为正整数（跳过几关）`);
+				}
+				const skipMultiplier = reward?.skipRewardMultiplier;
+				if (skipMultiplier !== undefined && (!(Number.isInteger(skipMultiplier) && skipMultiplier > 0) || !(skip > 0))) {
+					problems.push(`${key} 第${index + 1}个选项: skipRewardMultiplier 须为正整数且与 skipLevels 同时使用`);
 				}
 				// 掷奇物的门同时消耗经验是自我矛盾的：落空分支会把负数抬成正数，
 				// 玩家点之前看到的「要花多少」与实际结算的方向相反
@@ -938,7 +942,7 @@ check("奇物机制技：战斗内效果键都有承载时机，机制技随模�
 		// 故人的心的 skillSacrifice 特意不在表里：它是开关键，时序在建局的 skillSacrifice.js
 		// （battle.js 在 gameStart 之前调一次），rogue_curio 只借 storage 把它显示在徽记上
 		extraPhase: "phaseBegin",
-		extraDraw: "phaseDrawBegin2",
+		prepareDraw: "phaseZhunbeiBegin",
 		dyingSave: "dying",
 		roundHeal: "roundEnd",
 		turnHeal: "phaseEnd",
@@ -946,7 +950,7 @@ check("奇物机制技：战斗内效果键都有承载时机，机制技随模�
 		firstDamageBonus: "damage",
 		// 反击护符三档都是「受到伤害后」上一层 buff
 		hurtDamageNext: "damageEnd",
-		hurtDamageRound: "damageEnd",
+		hurtDamageNextTurn: "damageEnd",
 		hurtDamageGame: "damageEnd",
 		// 血怒核心的「无法被响应」走 ai 标签（norespond + playernowuxie），
 		// 但它附带的「此牌伤害 +1」仍要有加伤时机，所以这里盯 damageBegin1
@@ -995,6 +999,26 @@ check("奇物机制技：战斗内效果键都有承载时机，机制技随模�
 		assert(typeof info.ai?.skillTagFilter === "function", "ai 标签必须配 skillTagFilter，否则体力条件那一半永远不生效");
 	}
 	return `触发时机：${triggerNames.join(" / ")}`;
+});
+
+check("肉鸽内部徽记：保留徽记与效果，不进入音洄等技能获取候选", () => {
+	const skillTable = modeModule.createModeConfig().skill;
+	const carriers = ["abyss_affix", "rogue_stat", "rogue_curio", "rogue_copy"];
+	for (const id of carriers) {
+		const info = skillTable[id];
+		assert(info, `${id} 应随模式注册`);
+		assertEqual(info.charlotte, true, `${id} 是内部载体，不能被音洄等技能获取`);
+		assertEqual(info.mark, true, `${id} 应保留原有徽记`);
+		assert(typeof info.intro?.mark === "function", `${id} 应保留徽记说明`);
+	}
+	// 音洄的本体筛选使用 !info.charlotte；实体深渊词缀必须仍能被获取。
+	const candidates = ["abyss_jingxiang", ...carriers, "rogue_barrier"]
+		.filter(id => skillTable[id] && !skillTable[id].charlotte);
+	assert(candidates.includes("abyss_jingxiang"), "深渊·镜像等真实词缀仍应可被获取");
+	for (const id of [...carriers, "rogue_barrier"]) {
+		assert(!candidates.includes(id), `${id} 不应出现在技能获取列表里`);
+	}
+	return "4 个徽记载体仍可显示、不可被获取；真实词缀可获取";
 });
 
 check("深渊词缀配置：池子项数、技能本体、双键翻译与承载时机都齐备，并随模式一起注册", () => {
