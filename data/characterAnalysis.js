@@ -29,7 +29,7 @@ export const characterAnalysis = {
 	哈基米: { output: "C", defense: "C", operation: "S", control: "C", support: "C", development: "S" },
 	米浴: { output: "B", defense: "B", operation: "B", control: "B", support: "B", development: "A" },
 	特别周: { output: "B", defense: "B", operation: "C", control: "C", support: "C", development: "B" },
-	黄金船: { output: "C", defense: "C", operation: "B", control: "A", support: "B", development: "C" },
+	黄金船: { output: "C", defense: "C", operation: "A", control: "A", support: "B", development: "C" },
 	忘归人: { output: "B", defense: "C", operation: "A", control: "C", support: "S", development: "C" },
 	灵砂: { output: "C", defense: "C", operation: "B", control: "C", support: "B", development: "C" },
 	知更鸟: { output: "A", defense: "C", operation: "C", control: "C", support: "S", development: "C" },
@@ -55,12 +55,13 @@ export const characterAnalysis = {
 	巴尔坦星人: { output: "C", defense: "B", operation: "C", control: "A", support: "C", development: "C" },
 	麦克斯: { output: "A", defense: "B", operation: "B", control: "B", support: "C", development: "C" },
 	阿古茹: { output: "A", defense: "B", operation: "B", control: "B", support: "C", development: "C" },
-	盖亚: { output: "B", defense: "B", operation: "A", control: "B", support: "C", development: "C" },
-	月神高斯: { output: "E", defense: "A", operation: "A", control: "C", support: "B", development: "C" },
+	盖亚: { output: "B", defense: "B", operation: "A", control: "C", support: "C", development: "C" },
+	月神高斯: { output: "E", defense: "B", operation: "B", control: "C", support: "A", development: "C" },
 	日冕高斯: { output: "A", defense: "C", operation: "B", control: "C", support: "C", development: "C" },
-	宇宙日冕高斯: { output: "B", defense: "B", operation: "A", control: "C", support: "C", development: "B" },
-	日蚀高斯: { output: "B", defense: "C", operation: "A", control: "A", support: "B", development: "C" },
+	宇宙日冕高斯: { output: "B", defense: "B", operation: "A", control: "C", support: "C", development: "C" },
+	日蚀高斯: { output: "A", defense: "C", operation: "B", control: "B", support: "B", development: "C" },
 	未来高斯: { output: "B", defense: "B", operation: "A", control: "A", support: "B", development: "C" },
+	梦比优斯: { output: "B", defense: "B", operation: "B", control: "C", support: "B", development: "B" },
 };
 
 // 评级 → 分数映射（全局唯一评分来源：排行榜与角色分析面板共用，勿在别处重写）
