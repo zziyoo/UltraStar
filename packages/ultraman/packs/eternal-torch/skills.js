@@ -4422,6 +4422,7 @@ export const skills = {
 	mbysjiban: {
 		trigger: { player: "phaseZhunbeiBegin" },
 		forced: true,
+		locked: false,
 		juexingji: true,
 		skillAnimation: true,
 		animationColor: "fire",
@@ -4462,7 +4463,7 @@ export const skills = {
 		},
 	},
 	mbysranshao: {
-		locked: true,
+		forced: true,
 		mod: {
 			cardnature(card, player) {
 				if (get.name(card, player) === "sha") return "fire";
