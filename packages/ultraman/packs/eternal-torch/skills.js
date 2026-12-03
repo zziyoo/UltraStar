@@ -4304,14 +4304,16 @@ export const skills = {
 					!player.getHistory("useCard", evt => evt.card?.name === name).length &&
 					!player.getHistory("respond", evt => evt.card?.name === name).length;
 			},
+			canConvert(event, player, card, info) {
+				if (!event?.filterCard || !Array.isArray(info) || !this.available(player, info[2])) return false;
+				if (info[2] === "sha" && player.hasSkill("mbysranshao") && info[3] !== "fire") return false;
+				return event.filterCard(get.autoViewAs({ name: info[2], nature: info[3] }, [card]), player, event);
+			},
 			options(event, player) {
 				if (!event?.filterCard) return [];
 				const cards = player.getExpansions("mbysqixi");
 				return get.inpileVCardList(info => this.available(player, info[2]))
-					.filter(info => {
-						if (info[2] === "sha" && player.hasSkill("mbysranshao") && info[3] !== "fire") return false;
-						return cards.some(card => event.filterCard(get.autoViewAs({ name: info[2], nature: info[3] }, [card]), player, event));
-					});
+					.filter(info => cards.some(card => this.canConvert(event, player, card, info)));
 			},
 		},
 		filter(event, player) {
@@ -4322,9 +4324,11 @@ export const skills = {
 		},
 		chooseButton: {
 			dialog(event, player) {
-				const dialog = ui.create.dialog("气息：选择转化的牌及一张“气”", "hidden");
-				dialog.add([lib.skill.mbysqixi.shared.options(event, player), "vcard"]);
+				const dialog = ui.create.dialog("气息：选择一张“气”及转化的牌", "hidden");
+				dialog.add("选择一张“气”");
 				dialog.add(player.getExpansions("mbysqixi"));
+				dialog.add("选择转化的牌");
+				dialog.add([lib.skill.mbysqixi.shared.options(event, player), "vcard"]);
 				return dialog;
 			},
 			select: 2,
@@ -4334,11 +4338,17 @@ export const skills = {
 				const link = button.link;
 				const event = get.event().getParent();
 				const shared = lib.skill.mbysqixi.shared;
-				if (!selected.length) return Array.isArray(link) && shared.available(player, link[2]);
-				if (selected.length !== 1 || !Array.isArray(selected[0].link)) return false;
-				if (!player.getExpansions("mbysqixi").includes(link)) return false;
-				const info = selected[0].link;
-				return event.filterCard(get.autoViewAs({ name: info[2], nature: info[3] }, [link]), player, event);
+				const materials = player.getExpansions("mbysqixi");
+				if (!selected.length) {
+					if (Array.isArray(link)) return materials.some(card => shared.canConvert(event, player, card, link));
+					return materials.includes(link) && shared.options(event, player).some(info => shared.canConvert(event, player, link, info));
+				}
+				if (selected.length !== 1) return false;
+				const first = selected[0].link;
+				if (Array.isArray(first)) {
+					return materials.includes(link) && shared.canConvert(event, player, link, first);
+				}
+				return materials.includes(first) && Array.isArray(link) && shared.canConvert(event, player, first, link);
 			},
 			check(button) {
 				const player = get.player();
@@ -4346,6 +4356,8 @@ export const skills = {
 					if (get.event().getParent().type !== "phase") return 1;
 					return player.getUseValue({ name: button.link[2], nature: button.link[3] });
 				}
+				// AI 优先选定转化目标，再选择代价较低的“气”。
+				if (!ui.selected.buttons.length) return 0;
 				return 10 - get.value(button.link, player);
 			},
 			backup(links) {
@@ -4444,6 +4456,7 @@ export const skills = {
 			gain: {
 				trigger: { global: "damageEnd" },
 				direct: true,
+				skillAnimation: false,
 				filter(event, player) {
 					return event.num > 0 && event.player?.isIn();
 				},
@@ -4454,7 +4467,7 @@ export const skills = {
 						.set("ai", () => get.attitude(get.player(), get.event().source) > 0)
 						.forResult();
 					if (result.bool && player.isIn()) {
-						player.logSkill("mbysjiban", target);
+						player.logSkill("mbysjiban_gain", target);
 						player.addMark("mbysjiban", 1);
 					}
 				},
