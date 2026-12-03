@@ -118,6 +118,7 @@ export const skills = {
 			},
 			draw: {
 				forced: true,
+				locked: false,
 				trigger: { global: "drawBegin" },
 				filter(event, player) {
 					return event.player?.hasMark("nksslingyu_meita_mark");
@@ -4102,7 +4103,6 @@ export const skills = {
 			use: {
 				trigger: { player: "useCard1" },
 				forced: true,
-				locked: true,
 				filter(event) {
 					return Boolean(event.card);
 				},
@@ -4129,7 +4129,6 @@ export const skills = {
 			heart: {
 				trigger: { player: "useCardToPlayered" },
 				forced: true,
-				locked: true,
 				filter(event) {
 					return Boolean(event.card && event.target) && get.suit(event.card) === "heart";
 				},
@@ -4143,7 +4142,6 @@ export const skills = {
 			spade: {
 				trigger: { source: "damageBegin1" },
 				forced: true,
-				locked: true,
 				filter(event, player) {
 					if (event.numFixed || event.source !== player || !event.card) return false;
 					return get.suit(event.card) === "spade";
@@ -4410,6 +4408,7 @@ export const skills = {
 			draw: {
 				trigger: { player: ["useCardAfter", "respondAfter"] },
 				forced: true,
+				locked: false,
 				filter(event) {
 					return event.skill === "mbysqixi_backup" || event.card?.storage?.mbysqixi === true;
 				},
@@ -4422,6 +4421,7 @@ export const skills = {
 	mbysjiban: {
 		trigger: { player: "phaseZhunbeiBegin" },
 		forced: true,
+		locked: false,
 		juexingji: true,
 		skillAnimation: true,
 		animationColor: "fire",

@@ -89,7 +89,6 @@ export const skills = {
 			use: {
 				trigger: { player: "useCard1" },
 				forced: true,
-				locked: true,
 				popup: false,
 				filter(event) {
 					return Boolean(event.card);
