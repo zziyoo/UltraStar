@@ -1072,7 +1072,6 @@ export const skills = {
 					const hasMieTarget = targets.some(target => target.isIn() && get.damageEffect(target, player, player) > 0);
 					const canFinish = enemies.some(target => get.damageEffect(target, player, player) > 0 &&
 						target.getHp() + (target.hujia || 0) <= damage);
-					// “闪”只解除次数限制，不解除距离、禁用牌或目标限制。
 					let useful = 0, attacks = 0;
 					for (const card of player.getCards("h")) {
 						if (!lib.filter.cardEnabled(card, player) || player.getUseValue(card, true, false) <= 0) continue;
@@ -1082,7 +1081,6 @@ export const skills = {
 					}
 					if (hasMieTarget) {
 						if (canFinish || !attacks || useful < 2) return "极恶技·灭";
-						// 灭立即获得全部摸牌收益；启动资源不足时不赌后续摸牌。
 						if (useful < Math.ceil(marks / 2) && attacks < 2) return "极恶技·灭";
 						return "极恶技·闪";
 					}
