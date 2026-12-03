@@ -536,7 +536,7 @@ await check("技能描述与当前规格一致", () => {
 });
 
 await check("满月：伤害牌统一按 damage 标签识别，包含伤害延时锦囊", () => {
-	const shared = skills.ysgsmanyue.shared;
+	const shared = skills.ysgsmanyue;
 	for (const card of [sha, juedou, nanman, wanjian, huogong, shandian, fulei]) {
 		assert(shared.isDamageCard(card), `${card.name} 应识别为伤害牌`);
 	}
@@ -678,7 +678,7 @@ await check("感化：身份模式同阵营在过滤阶段跳过，隐藏身份�
 		equal(target.choices.length, 1, `${message}：不应弹出感化询问`);
 		equal(source.skillAnims.length, 0, `${message}：不应播放触发动画`);
 	};
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	resetRecruitState("identity");
 	const zhu = makePlayer({ name: "佐菲", identity: "zhu", isZhu: true, skills: [] });
 	game.zhu = zhu;
@@ -777,7 +777,7 @@ await check("感化：斗地主按角色身份跳过同阵营，不依赖 getJoi
 		await skills.ysgsganhua.content({}, trigger, source);
 		return true;
 	};
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	resetRecruitState("doudizhu");
 	const landlord = makePlayer({ name: "地主", identity: "zhu", isZhu: true, skills: [] });
 	game.zhu = landlord;
@@ -950,7 +950,7 @@ await check("感化：内奸来源为不支持，不询问目标也不视为拒�
 await check("感化：加入失败不发言、不判胜、不视为拒绝", async () => {
 	_status.mode = "identity";
 	resetCalls();
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	const originalJoin = shared.join;
 	const source = makePlayer({ identity: "fan", identityShown: true, choices: [true] });
 	const target = makePlayer({ name: "迪迦", identity: "zhong", skills: [], choices: [true] });
@@ -1025,7 +1025,7 @@ await check("感化：国战势力与身份同步并调用 tryResult", async () 
 
 await check("感化 AI：劣势独狼会投降，强势与接近局不投降", () => {
 	_status.mode = "versus";
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	const strongCards = [tao, tao, tao, tao, tao];
 	const strongEquip = [tao, tao];
 	const makeStrong = (name, side) => makePlayer({ name, side, hand: strongCards, equipment: strongEquip });
@@ -1052,7 +1052,7 @@ await check("感化 AI：劣势独狼会投降，强势与接近局不投降", (
 
 await check("满月 AI：治疗有招降价值的敌人，不治疗无价值目标", () => {
 	_status.mode = "versus";
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	const source = makePlayer({
 		name: "月神高斯",
 		side: true,
@@ -1085,7 +1085,7 @@ await check("满月 AI：治疗有招降价值的敌人，不治疗无价值目�
 
 await check("感化 AI：变身判断不会无条件切换，也不会永远拒绝", () => {
 	_status.mode = "doudizhu";
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	const weakSource = makePlayer({ name: "月神高斯", identity: "fan", hp: 1, hand: [], skills: ["ysgsmanyue", "ysgsganhua"] });
 	const strongEnemy = makePlayer({ name: "地主", identity: "zhu", hp: 4, hand: [tao, tao], skills: [] });
 	game.players = [weakSource, strongEnemy];
@@ -1123,7 +1123,7 @@ function repeatCard(count) {
 }
 
 await check("感化 AI：残局与治疗预测共用纯计算核心", () => {
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	const rows = [];
 
 	resetRecruitState();
@@ -1140,7 +1140,7 @@ await check("感化 AI：残局与治疗预测共用纯计算核心", () => {
 	assert(analysis.score >= 0.62 && analysis.powerEdge >= 0.5, "3v1 评分应过线");
 	assert(shared.shouldJoin(source, target), "3v1 最后敌人应接受");
 	assert(recruit > 0, "3v1 治疗预测应识别为可招降");
-	assert(Array.isArray(skills.ysgsmanyue.shared.recruitEffect(tao, source, target)), "3v1 应给治疗 AI 四元组招降加权");
+	assert(Array.isArray(skills.ysgsmanyue.recruitEffect(tao, source, target)), "3v1 应给治疗 AI 四元组招降加权");
 	rows.push(["3v1", analysis, true]);
 
 	resetRecruitState();
@@ -1180,7 +1180,7 @@ await check("感化 AI：残局与治疗预测共用纯计算核心", () => {
 	assert(analysis.score < 0.62 && analysis.powerEdge < 0.5, "1v1 强敌评分应低于阈值");
 	assert(!shared.shouldJoin(source, target), "1v1 强敌应拒绝");
 	equal(recruit, 0, "明显拒绝的目标不应被治疗 AI 预判为可招降");
-	equal(skills.ysgsmanyue.shared.recruitEffect(tao, source, target), undefined, "明显拒绝的目标不应获得治疗 AI 加权");
+	equal(skills.ysgsmanyue.recruitEffect(tao, source, target), undefined, "明显拒绝的目标不应获得治疗 AI 加权");
 	rows.push(["1v1 强敌", analysis, false]);
 
 	resetRecruitState();
@@ -1352,7 +1352,7 @@ await check("感化 AI：身份模式隐藏目标按自身信息决策并调用 
 	game.players = [source, zhu, target];
 	game.zhu = zhu;
 	game.me = source;
-	assert(skills.ysgsganhua.shared.getRecruitTargetValue(source, target) > 0, "高斯侧公开预测应认为治疗可招降");
+	assert(skills.ysgsganhua.getRecruitTargetValue(source, target) > 0, "高斯侧公开预测应认为治疗可招降");
 	target.hp = 2;
 	let identityAtVictory = null;
 	const originalCheckResult = game.checkResult;
@@ -1380,7 +1380,7 @@ await check("感化 AI：chooseBool 实际回调拒绝后保留变身决策", as
 	const target = makePlayer({ name: "强敌", side: false, hp: 3, hand: repeatCard(3), equipment: repeatCard(3), skills: ["a", "b", "c"], aiChoice: true });
 	game.players = [source, target];
 	game.me = source;
-	equal(skills.ysgsganhua.shared.getRecruitTargetValue(source, target), 0, "强敌不应被治疗 AI 预判为可招降");
+	equal(skills.ysgsganhua.getRecruitTargetValue(source, target), 0, "强敌不应被治疗 AI 预判为可招降");
 	target.hp = 4;
 	await skills.ysgsganhua.content({}, { source, player: target, num: 1 }, source);
 	equal(target.aiResults.length, 1, "应执行目标 chooseBool 的 AI 回调");
@@ -1727,7 +1727,7 @@ await check("满月：三名受伤角色只回复被选中者，感化只跟该�
 });
 
 await check("感化 AI：国战阵营使用势力键且不泄露未亮将", () => {
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 
 	resetRecruitState("guozhan");
 	let source = makePlayer({ name: "月神高斯", identity: "wei", group: "wei", identityShown: true, hp: 4, skills: ["ysgsmanyue", "ysgsganhua"] });
@@ -1769,7 +1769,7 @@ await check("感化 AI：国战阵营使用势力键且不泄露未亮将", () =
 	assert(lastEnemyEndgame.confirmed && lastEnemyEndgame.bonus > 0, "国战最后敌方且高斯领先时应获得残局加分");
 	assert(shared.shouldJoin(source, target), "国战最后敌方明显落后时应接受");
 	assert(shared.getRecruitTargetValue(source, target) > 0, "国战最后敌方应被治疗 AI 识别为可招降");
-	assert(Array.isArray(skills.ysgsmanyue.shared.recruitEffect(tao, source, target)), "国战应给治疗 AI 四元组招降加权");
+	assert(Array.isArray(skills.ysgsmanyue.recruitEffect(tao, source, target)), "国战应给治疗 AI 四元组招降加权");
 	console.log(
 		`    国战最后敌方: score=${lastEnemyAnalysis.score.toFixed(4)}, powerEdge=${lastEnemyAnalysis.powerEdge.toFixed(4)}, endgame=${lastEnemyAnalysis.endgameBonus.toFixed(4)}, accept=true`,
 	);
@@ -1816,7 +1816,7 @@ await check("感化 AI：国战阵营使用势力键且不泄露未亮将", () =
 });
 
 await check("感化 AI：国战 chooseBool 实际回调接受并调用 tryResult", async () => {
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	resetRecruitState("guozhan");
 	resetCalls();
 	const source = makePlayer({ name: "月神高斯", identity: "wei", group: "wei", identityShown: true, hp: 4, skills: ["ysgsmanyue", "ysgsganhua"] });
@@ -1836,7 +1836,7 @@ await check("感化 AI：国战 chooseBool 实际回调接受并调用 tryResult
 });
 
 await check("感化 AI：公开防御期望与私人真实防御", () => {
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	const counts = [0, 1, 3, 5, 8];
 	const perHand = shared.publicDefensePerHand;
 	const cap = shared.publicDefenseCap;
@@ -1873,7 +1873,7 @@ await check("感化 AI：公开防御期望与私人真实防御", () => {
 });
 
 await check("日冕：准备阶段从牌堆获得四花色各一张", async () => {
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	const prepare = skills.rmgsrimian.subSkill.prepare;
 	const mark = skills.rmgsrimian.subSkill.mark;
 	assert(prepare, "应存在准备阶段子技能");
@@ -1970,7 +1970,7 @@ await check("日冕：准备阶段从牌堆获得四花色各一张", async () =
 });
 
 await check("日冕牌面标记：四花色六效果各自成对并支持多标记", () => {
-	const shared = skills.rmgsrimian.shared;
+	const shared = skills.rmgsrimian;
 	assert(shared && typeof shared.getCardMarkTags === "function", "应提供牌面标记计算");
 	const tagsFor = suit => shared.getCardMarkTags(makeCard("sha", suit, 1, "basic", { damage: 1 }));
 	equal(JSON.stringify(tagsFor("heart")), JSON.stringify(["rmgsrimian_mark_red", "rmgsrimian_mark_heart"]), "红桃牌标记");
@@ -2001,7 +2001,7 @@ await check("日冕牌面标记：四花色六效果各自成对并支持多标�
 });
 
 await check("日冕牌面标记：给予、失去、使用与花色变化后实时刷新", async () => {
-	const shared = skills.rmgsrimian.shared;
+	const shared = skills.rmgsrimian;
 	const mark = skills.rmgsrimian.subSkill.mark;
 	assert(mark, "应存在牌面标记子技能");
 	assert(skills.rmgsrimian.group.includes("rmgsrimian_mark"), "日冕组应包含标记子技能");
@@ -2074,7 +2074,7 @@ await check("日冕牌面标记：给予、失去、使用与花色变化后实�
 });
 
 await check("日冕牌面标记：技能获得、失去与月神变身日冕后刷新", async () => {
-	const shared = skills.ysgsganhua.shared;
+	const shared = skills.ysgsganhua;
 	const heart = makeCard("tao", "heart", 8, "basic", { recover: 1 });
 	const spade = makeCard("sha", "spade", 9, "basic", { damage: 1 });
 	const moon = makePlayer({ name: "月神高斯", skills: ["ysgsmanyue", "ysgsganhua"], hand: [heart, spade] });
@@ -2175,7 +2175,7 @@ await check("日冕开局：本体直接发牌结束后、首个行动前补上�
 	const moonHeart = makeCard("tao", "heart", 7, "basic", { recover: 1 });
 	const moon = makePlayer({ name: "月神高斯", skills: ["ysgsmanyue", "ysgsganhua"], hand: [moonHeart] });
 	game.players = [moon];
-	await skills.ysgsganhua.shared.switchToEclipse(moon);
+	await skills.ysgsganhua.switchToEclipse(moon);
 	assert(moonHeart.hasGaintag("rmgsrimian_mark_red") && moonHeart.hasGaintag("rmgsrimian_mark_heart"), "月神变身日冕后应立即标记");
 	await moon.removeSkills("rmgsrimian");
 	assert(!moonHeart.gaintag.some(tag => tag.startsWith("rmgsrimian_mark_")), "失去日冕后应清理标记");

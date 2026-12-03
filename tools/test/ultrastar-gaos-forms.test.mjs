@@ -536,20 +536,20 @@ await check("getNewDiscardCards：loseAsync 包装去重与位置过滤", () => 
 		getd: () => [inDiscard, taken],
 		getParent: () => ({ name: "loseAsync" }),
 	};
-	equal(shared.skills.aohonghei.shared.getNewDiscardCards(wrapped).length, 0, "loseAsync 直属子 lose 事件应跳过");
+	equal(shared.skills.aohonghei.getNewDiscardCards(wrapped).length, 0, "loseAsync 直属子 lose 事件应跳过");
 	const standalone = {
 		name: "lose",
 		getd: () => [inDiscard, taken],
 		getParent: () => ({ name: "discard" }),
 	};
-	const result = shared.skills.aohonghei.shared.getNewDiscardCards(standalone);
+	const result = shared.skills.aohonghei.getNewDiscardCards(standalone);
 	equal(result.length, 1, "独立 lose 只保留仍在弃牌堆的牌");
 	equal(result[0], inDiscard, "独立 lose 保留的牌");
 	const cardsDiscardEvent = {
 		name: "cardsDiscard",
 		getd: () => [inDiscard],
 	};
-	equal(shared.skills.aohonghei.shared.getNewDiscardCards(cardsDiscardEvent)[0], inDiscard, "cardsDiscard 事件返回其牌");
+	equal(shared.skills.aohonghei.getNewDiscardCards(cardsDiscardEvent)[0], inDiscard, "cardsDiscard 事件返回其牌");
 	const swapped = makeCard("tao", "diamond", 9);
 	swapped.pos = "d";
 	const replaceEquipLose = {
@@ -558,11 +558,11 @@ await check("getNewDiscardCards：loseAsync 包装去重与位置过滤", () => 
 		getd: () => [],
 		getParent: () => ({ name: "replaceEquip" }),
 	};
-	const swappedCards = shared.skills.aohonghei.shared.getNewDiscardCards(replaceEquipLose);
+	const swappedCards = shared.skills.aohonghei.getNewDiscardCards(replaceEquipLose);
 	equal(swappedCards.length, 1, "装备替换弃牌（getlx=false）计入弃牌堆");
 	equal(swappedCards[0], swapped, "装备替换弃牌返回被替换的装备");
 	const noGetd = { name: "phaseBegin" };
-	equal(shared.skills.aohonghei.shared.getNewDiscardCards(noGetd).length, 0, "无 getd 的事件安全返回空");
+	equal(shared.skills.aohonghei.getNewDiscardCards(noGetd).length, 0, "无 getd 的事件安全返回空");
 });
 
 await check("宇宙：每轮首个回合或自己回合开始放置“宇”，不判断是否已有“宇”", async () => {
@@ -991,7 +991,7 @@ await check("公共手牌标记：多个继承技能共存、持有者之间交�
 	first.hand = [];
 	second.hand = [card];
 	skills.yzrmgsyuzhou.init(second);
-	skills.aohonghei.shared.refreshMarks(first);
+	skills.aohonghei.refreshMarks(first);
 	assert(card.hasGaintag("aohonghei_mark_red"), "旧持有者不误清新持有者标记");
 	second.skills = ["rmgsrimian"];
 	skills.rmgsrimian.init(second);
@@ -1165,7 +1165,7 @@ await check("未来：长对局历史仅查询伤害历史，已伤害实体命�
 		let visited = 0;
 		const hit = game.getAllGlobalHistory("everything", event => {
 			visited++;
-			return event.name === "damage" && event.num > 0 && !event.unreal && libTable.skill.wlgswl.shared.getDamageCards(event).includes(card) && event.player.getAllHistory("damage").includes(event);
+			return event.name === "damage" && event.num > 0 && !event.unreal && libTable.skill.wlgswl.getDamageCards(event).includes(card) && event.player.getAllHistory("damage").includes(event);
 		}).length > 0;
 		legacyVisits += visited;
 		return hit;
@@ -1179,7 +1179,7 @@ await check("未来：长对局历史仅查询伤害历史，已伤害实体命�
 		victim.historyVisits = 0;
 	}
 	const newStart = performance.now();
-	const newResults = queries.map(card => libTable.skill.wlgswl.shared.hasDamaged(card));
+	const newResults = queries.map(card => libTable.skill.wlgswl.hasDamaged(card));
 	const newCost = performance.now() - newStart;
 	const newVisits = victims.reduce((sum, victim) => sum + victim.historyVisits, 0);
 	equal(JSON.stringify(newResults), JSON.stringify(legacyResults), "优化前后判定完全一致");
@@ -1188,15 +1188,15 @@ await check("未来：长对局历史仅查询伤害历史，已伤害实体命�
 	assert(newVisits * 20 < legacyVisits, `伤害历史查询量应大幅下降: 旧=${legacyVisits} 新=${newVisits}`);
 	const cachedQueries = victims.reduce((sum, victim) => sum + victim.historyQueries, 0);
 	const cachedVisits = newVisits;
-	libTable.skill.wlgswl.shared.hasDamaged(damagedCards[0]);
+	libTable.skill.wlgswl.hasDamaged(damagedCards[0]);
 	equal(victims.reduce((sum, victim) => sum + victim.historyQueries, 0), cachedQueries, "已伤害实体命中缓存不再查询历史");
 	equal(victims.reduce((sum, victim) => sum + victim.historyVisits, 0), cachedVisits, "缓存命中后扫描量为零");
 	const late = cleanCards[0];
-	assert(!libTable.skill.wlgswl.shared.hasDamaged(late), "未伤害实体首次判定为可获得");
+	assert(!libTable.skill.wlgswl.hasDamaged(late), "未伤害实体首次判定为可获得");
 	const lateDamage = { name: "damage", num: 1, card: late, player: victims[0] };
 	victims[0].damageHistory.push(lateDamage);
 	game.history.push(lateDamage);
-	assert(libTable.skill.wlgswl.shared.hasDamaged(late), "之后造成伤害立即更新，不缓存未伤害结论");
+	assert(libTable.skill.wlgswl.hasDamaged(late), "之后造成伤害立即更新，不缓存未伤害结论");
 	console.log(`  历史扫描: 旧=${legacyVisits} 新=${newVisits}（${(legacyVisits / newVisits).toFixed(1)}x）, 耗时 旧=${legacyCost.toFixed(2)}ms 新=${newCost.toFixed(2)}ms`);
 });
 await check("公共基座：三技能逐个移除时只为剩余继承技能恢复公共触发器", async () => {

@@ -336,98 +336,96 @@ export const skills = {
 		},
 		direct: true,
 		locked: false,
-		shared: {
-			states: ["dlhchizhuo_adddamage", "dlhchizhuo_back", "dlhchizhuo_phase", "dlhchizhuo_die", "dlhchizhuo_clear"],
-			getBatches(player) {
-				const batches = player.storage.dlhchizhuo_batches;
-				return Array.isArray(batches) ? batches : [];
-			},
-			getLive(player) {
-				return this.getBatches(player).filter(batch => !batch.done);
-			},
-			getMatched(player, event) {
-				if (!event?.card || typeof event.getParent !== "function") return [];
-				const useEvent = event.getParent("useCard");
-				return this.getLive(player).filter(batch => batch.card === event.card && batch.useEvent === useEvent);
-			},
-			getDue(player, phasePlayer) {
-				return this.getLive(player).filter(batch => batch.phasePlayer === phasePlayer || !batch.phasePlayer?.isIn());
-			},
-			addBatch(player, batch) {
-				const batches = this.getLive(player);
-				batches.push(batch);
+		states: ["dlhchizhuo_adddamage", "dlhchizhuo_back", "dlhchizhuo_phase", "dlhchizhuo_die", "dlhchizhuo_clear"],
+		getBatches(player) {
+			const batches = player.storage.dlhchizhuo_batches;
+			return Array.isArray(batches) ? batches : [];
+		},
+		getLive(player) {
+			return this.getBatches(player).filter(batch => !batch.done);
+		},
+		getMatched(player, event) {
+			if (!event?.card || typeof event.getParent !== "function") return [];
+			const useEvent = event.getParent("useCard");
+			return this.getLive(player).filter(batch => batch.card === event.card && batch.useEvent === useEvent);
+		},
+		getDue(player, phasePlayer) {
+			return this.getLive(player).filter(batch => batch.phasePlayer === phasePlayer || !batch.phasePlayer?.isIn());
+		},
+		addBatch(player, batch) {
+			const batches = this.getLive(player);
+			batches.push(batch);
+			player.setStorage("dlhchizhuo_batches", batches);
+			player.addSkill(this.states);
+			player.markSkill("dlhchizhuo");
+		},
+		dropBatch(player, batch) {
+			batch.done = true;
+			const batches = this.getBatches(player).filter(item => item !== batch && !item.done);
+			if (batches.length) {
 				player.setStorage("dlhchizhuo_batches", batches);
-				player.addSkill(this.states);
-				player.markSkill("dlhchizhuo");
-			},
-			dropBatch(player, batch) {
-				batch.done = true;
-				const batches = this.getBatches(player).filter(item => item !== batch && !item.done);
-				if (batches.length) {
-					player.setStorage("dlhchizhuo_batches", batches);
-				} else {
-					player.removeStorage("dlhchizhuo_batches");
-				}
-				const held = player.getExpansions("dlhchizhuo");
-				const cards = batch.cards.filter(card => held.includes(card));
-				for (const card of batch.cards) card.classList.remove("glory2");
-				batch.cards = [];
-				return cards;
-			},
-			async recover(player, batches) {
-				const cards = [];
-				for (const batch of batches) {
-					if (batch.done) continue;
-					cards.addArray(this.dropBatch(player, batch));
-				}
-				if (cards.length) await player.gain(cards, "draw");
-				this.cleanup(player);
-			},
-			getKiller(event) {
-				for (const item of [event?.reason, event?.reason?.reason, event]) {
-					if (item?.name === "damage") return item;
-				}
-				return typeof event?.getParent === "function" ? event.getParent("damage") : undefined;
-			},
-			async distribute(source, cards) {
-				const pool = cards.slice(0);
-				while (pool.length > 0) {
-					let chosen;
-					if (pool.length > 1) {
-						const picked = await source
-							.chooseCardButton("炽灼：选择要分配的牌", true, pool, [1, pool.length])
-							.set("allowChooseAll", true)
-							.set("ai", button => get.value(button.link, source))
-							.forResult();
-						if (!picked.bool || !picked.links?.length) return;
-						chosen = picked.links.slice(0);
-					} else {
-						chosen = pool.slice(0);
-					}
-					const result = await source
-						.chooseTarget(`选择一名角色获得${get.translation(chosen)}`, true)
-						.set("ai", target => {
-							const att = get.attitude(source, target);
-							if (att <= 0) return -1;
-							return att + (target.countCards("h") < 2 ? 5 : 0);
-						})
+			} else {
+				player.removeStorage("dlhchizhuo_batches");
+			}
+			const held = player.getExpansions("dlhchizhuo");
+			const cards = batch.cards.filter(card => held.includes(card));
+			for (const card of batch.cards) card.classList.remove("glory2");
+			batch.cards = [];
+			return cards;
+		},
+		async recover(player, batches) {
+			const cards = [];
+			for (const batch of batches) {
+				if (batch.done) continue;
+				cards.addArray(this.dropBatch(player, batch));
+			}
+			if (cards.length) await player.gain(cards, "draw");
+			this.cleanup(player);
+		},
+		getKiller(event) {
+			for (const item of [event?.reason, event?.reason?.reason, event]) {
+				if (item?.name === "damage") return item;
+			}
+			return typeof event?.getParent === "function" ? event.getParent("damage") : undefined;
+		},
+		async distribute(source, cards) {
+			const pool = cards.slice(0);
+			while (pool.length > 0) {
+				let chosen;
+				if (pool.length > 1) {
+					const picked = await source
+						.chooseCardButton("炽灼：选择要分配的牌", true, pool, [1, pool.length])
+						.set("allowChooseAll", true)
+						.set("ai", button => get.value(button.link, source))
 						.forResult();
-					if (!result.bool || !result.targets.length) return;
-					pool.removeArray(chosen);
-					const gainNext = result.targets[0].gain(chosen, "draw");
-					gainNext.log = false;
-					await gainNext;
+					if (!picked.bool || !picked.links?.length) return;
+					chosen = picked.links.slice(0);
+				} else {
+					chosen = pool.slice(0);
 				}
-			},
-			cleanup(player) {
-				if (this.getLive(player).length) return;
-				player.removeSkill(this.states);
-				for (const card of player.getExpansions("dlhchizhuo")) card.classList.remove("glory2");
-				player.unmarkSkill("dlhchizhuo");
-			},
+				const result = await source
+					.chooseTarget(`选择一名角色获得${get.translation(chosen)}`, true)
+					.set("ai", target => {
+						const att = get.attitude(source, target);
+						if (att <= 0) return -1;
+						return att + (target.countCards("h") < 2 ? 5 : 0);
+					})
+					.forResult();
+				if (!result.bool || !result.targets.length) return;
+				pool.removeArray(chosen);
+				const gainNext = result.targets[0].gain(chosen, "draw");
+				gainNext.log = false;
+				await gainNext;
+			}
+		},
+		cleanup(player) {
+			if (this.getLive(player).length) return;
+			player.removeSkill(this.states);
+			for (const card of player.getExpansions("dlhchizhuo")) card.classList.remove("glory2");
+			player.unmarkSkill("dlhchizhuo");
 		},
 		clearStorage(player) {
-			lib.skill.dlhchizhuo.shared.cleanup(player);
+			lib.skill.dlhchizhuo.cleanup(player);
 		},
 		async content(event, trigger, player) {
 			const target = trigger.target;
@@ -467,7 +465,7 @@ export const skills = {
 			const next = target.addToExpansion("giveAuto", cards, target);
 			next.gaintag.add("dlhchizhuo");
 			await next;
-			lib.skill.dlhchizhuo.shared.addBatch(target, {
+			lib.skill.dlhchizhuo.addBatch(target, {
 				cards: cards.slice(0),
 				source: player,
 				card: trigger.card,
@@ -497,11 +495,11 @@ export const skills = {
 				forced: true,
 				filter(event, player) {
 					if (event.numFixed) return false;
-					return lib.skill.dlhchizhuo.shared.getMatched(player, event).some(batch => !event.dlhchizhuo_applied?.includes(batch));
+					return lib.skill.dlhchizhuo.getMatched(player, event).some(batch => !event.dlhchizhuo_applied?.includes(batch));
 				},
 				async content(event, trigger, player) {
-					const shared = lib.skill.dlhchizhuo.shared;
-					for (const batch of shared.getMatched(player, trigger)) {
+					const skillInfo = lib.skill.dlhchizhuo;
+					for (const batch of skillInfo.getMatched(player, trigger)) {
 						if (trigger.dlhchizhuo_applied?.includes(batch)) continue;
 						(trigger.dlhchizhuo_applied ??= []).push(batch);
 						trigger.num++;
@@ -513,11 +511,11 @@ export const skills = {
 				charlotte: true,
 				forced: true,
 				filter(event, player) {
-					return lib.skill.dlhchizhuo.shared.getMatched(player, event).length > 0;
+					return lib.skill.dlhchizhuo.getMatched(player, event).length > 0;
 				},
 				async content(event, trigger, player) {
-					const shared = lib.skill.dlhchizhuo.shared;
-					await shared.recover(player, shared.getMatched(player, trigger));
+					const skillInfo = lib.skill.dlhchizhuo;
+					await skillInfo.recover(player, skillInfo.getMatched(player, trigger));
 				},
 			},
 			phase: {
@@ -525,11 +523,11 @@ export const skills = {
 				charlotte: true,
 				forced: true,
 				filter(event, player) {
-					return lib.skill.dlhchizhuo.shared.getDue(player, event.player).length > 0;
+					return lib.skill.dlhchizhuo.getDue(player, event.player).length > 0;
 				},
 				async content(event, trigger, player) {
-					const shared = lib.skill.dlhchizhuo.shared;
-					await shared.recover(player, shared.getDue(player, trigger.player));
+					const skillInfo = lib.skill.dlhchizhuo;
+					await skillInfo.recover(player, skillInfo.getDue(player, trigger.player));
 				},
 			},
 			die: {
@@ -537,22 +535,22 @@ export const skills = {
 				charlotte: true,
 				forced: true,
 				filter(event, player) {
-					return lib.skill.dlhchizhuo.shared.getLive(player).length > 0;
+					return lib.skill.dlhchizhuo.getLive(player).length > 0;
 				},
 				async content(event, trigger, player) {
-					const shared = lib.skill.dlhchizhuo.shared;
-					const killer = shared.getKiller(trigger);
-					const matched = killer ? shared.getMatched(player, killer) : [];
+					const skillInfo = lib.skill.dlhchizhuo;
+					const killer = skillInfo.getKiller(trigger);
+					const matched = killer ? skillInfo.getMatched(player, killer) : [];
 					const given = [];
-					for (const batch of shared.getBatches(player)) {
+					for (const batch of skillInfo.getBatches(player)) {
 						if (batch.done) continue;
-						const cards = shared.dropBatch(player, batch);
+						const cards = skillInfo.dropBatch(player, batch);
 						if (cards.length && matched.includes(batch)) given.push({ source: batch.source, cards });
 					}
-					shared.cleanup(player);
+					skillInfo.cleanup(player);
 					for (const item of given) {
 						if (!item.source?.isIn()) continue;
-						await shared.distribute(item.source, item.cards);
+						await skillInfo.distribute(item.source, item.cards);
 					}
 				},
 			},
@@ -562,16 +560,16 @@ export const skills = {
 				silent: true,
 				trigger: { player: "phaseAfter" },
 				filter(event, player) {
-					return lib.skill.dlhchizhuo.shared.getBatches(player).length > 0;
+					return lib.skill.dlhchizhuo.getBatches(player).length > 0;
 				},
 				async content(event, trigger, player) {
-					const shared = lib.skill.dlhchizhuo.shared;
+					const skillInfo = lib.skill.dlhchizhuo;
 					const held = player.getExpansions("dlhchizhuo");
-					for (const batch of shared.getBatches(player)) {
+					for (const batch of skillInfo.getBatches(player)) {
 						if (batch.done) continue;
-						if (!batch.cards.some(card => held.includes(card))) shared.dropBatch(player, batch);
+						if (!batch.cards.some(card => held.includes(card))) skillInfo.dropBatch(player, batch);
 					}
-					shared.cleanup(player);
+					skillInfo.cleanup(player);
 				},
 			},
 		},

@@ -3156,18 +3156,6 @@ export const skills = {
 		enable: "phaseUse",
 		usable: 1,
 		group: "gychongquan_compare",
-		shared: {
-			getCompareInfo(event, player) {
-				const key = event.player === player ? "num1" : event.target === player ? "num2" : null;
-				if (!key) return null;
-				const card = key === "num1" ? event.card1 : event.card2;
-				const num = event[key];
-				if (!card || !Number.isFinite(num) || num >= 13) return null;
-				const suit = get.suit(card, false);
-				if (!["spade", "heart", "club", "diamond"].includes(suit)) return null;
-				return { key, suit, max: Math.min(13 - num, player.countCards("he", card => get.suit(card, false) === suit && lib.filter.cardDiscardable(card, player, "gychongquan"))) };
-			},
-		},
 		filter(event, player) {
 			return game.hasPlayer(target => player.canCompare(target));
 		},
@@ -3200,12 +3188,23 @@ export const skills = {
 				trigger: { player: "compare", target: "compare" },
 				direct: true,
 				filter(event, player) {
-					return (lib.skill.gychongquan.shared.getCompareInfo(event, player)?.max ?? 0) > 0;
+					const key = event.player === player ? "num1" : event.target === player ? "num2" : null;
+					if (!key) return false;
+					const card = key === "num1" ? event.card1 : event.card2;
+					if (!card || !Number.isFinite(event[key]) || event[key] >= 13) return false;
+					const suit = get.suit(card, false);
+					return ["spade", "heart", "club", "diamond"].includes(suit) && player.countCards("he", card => get.suit(card, false) === suit && lib.filter.cardDiscardable(card, player, "gychongquan")) > 0;
 				},
 				async content(event, trigger, player) {
-					const info = lib.skill.gychongquan.shared.getCompareInfo(trigger, player);
-					if (!info || info.max < 1) return;
-					const { key, suit, max } = info;
+					const key = trigger.player === player ? "num1" : trigger.target === player ? "num2" : null;
+					if (!key) return;
+					const card = key === "num1" ? trigger.card1 : trigger.card2;
+					const numBefore = trigger[key];
+					if (!card || !Number.isFinite(numBefore) || numBefore >= 13) return;
+					const suit = get.suit(card, false);
+					if (!["spade", "heart", "club", "diamond"].includes(suit)) return;
+					const max = Math.min(13 - numBefore, player.countCards("he", card => get.suit(card, false) === suit && lib.filter.cardDiscardable(card, player, "gychongquan")));
+					if (max < 1) return;
 					const other = key === "num1" ? trigger.num2 : trigger.num1;
 					const result = await player.chooseToDiscard("冲拳：弃置至多" + max + "张" + get.translation(suit) + "牌，增加等量拼点牌点数", "he", [1, max])
 						.set("filterCard", card => get.suit(card, false) === get.event().suit && lib.filter.cardDiscardable(card, get.player(), "gychongquan"))
@@ -3237,61 +3236,59 @@ export const skills = {
 		},
 	},
 	ysgsmanyue: {
-		shared: {
-			names: ["shan", "tao", "wuxie"],
-			isDamageCard(card) {
-				return Boolean(card && get.tag(card, "damage"));
-			},
-			isConverted(event, player, name) {
-				if (!event || (event.player && event.player !== player)) return false;
-				const card = event.card;
-				return Boolean(card && get.name(card) === name && (card.storage?.ysgsmanyue === true || event.skill === "ysgsmanyue_backup"));
-			},
-			recruitEffect(card, player, target) {
-				if (get.name(card) !== "tao" || !target || target === player || get.attitude(player, target) >= 0) return;
-				const score = lib.skill.ysgsganhua.shared.getRecruitTargetValue(player, target);
-				if (score <= 0) return;
-				return [1, 3 + score * 2, 1, -(3 + score * 5)];
-			},
-			options(event, player) {
-				if (!event?.filterCard) return [];
-				let names = [];
-				if (event.name === "chooseToRespond") {
-					names = this.names.slice();
-				} else if (event.type === "phase") {
-					names = ["tao"];
-				} else if (event.type === "wuxie") {
-					names = ["wuxie"];
-				} else if (event.type === "respondShan") {
-					names = ["shan"];
-				} else if (["tao", "dying", "save"].includes(event.type)) {
-					names = ["tao"];
+		names: ["shan", "tao", "wuxie"],
+		isDamageCard(card) {
+			return Boolean(card && get.tag(card, "damage"));
+		},
+		isConverted(event, player, name) {
+			if (!event || (event.player && event.player !== player)) return false;
+			const card = event.card;
+			return Boolean(card && get.name(card) === name && (card.storage?.ysgsmanyue === true || event.skill === "ysgsmanyue_backup"));
+		},
+		recruitEffect(card, player, target) {
+			if (get.name(card) !== "tao" || !target || target === player || get.attitude(player, target) >= 0) return;
+			const score = lib.skill.ysgsganhua.getRecruitTargetValue(player, target);
+			if (score <= 0) return;
+			return [1, 3 + score * 2, 1, -(3 + score * 5)];
+		},
+		options(event, player) {
+			if (!event?.filterCard) return [];
+			let names = [];
+			if (event.name === "chooseToRespond") {
+				names = this.names.slice();
+			} else if (event.type === "phase") {
+				names = ["tao"];
+			} else if (event.type === "wuxie") {
+				names = ["wuxie"];
+			} else if (event.type === "respondShan") {
+				names = ["shan"];
+			} else if (["tao", "dying", "save"].includes(event.type)) {
+				names = ["tao"];
+			}
+			return names.filter(name => {
+				const vcard = get.autoViewAs({ name }, "unsure");
+				if (!event.filterCard(vcard, player, event)) return false;
+				if (event.name === "chooseToUse" && event.type === "phase") {
+					return Boolean(lib.filter.cardEnabled(vcard, player, event));
 				}
-				return names.filter(name => {
-					const vcard = get.autoViewAs({ name }, "unsure");
-					if (!event.filterCard(vcard, player, event)) return false;
-					if (event.name === "chooseToUse" && event.type === "phase") {
-						return Boolean(lib.filter.cardEnabled(vcard, player, event));
-					}
-					return true;
-				});
-			},
+				return true;
+			});
 		},
 		enable: ["chooseToUse", "chooseToRespond"],
 		locked: true,
 		group: ["ysgsmanyue_draw", "ysgsmanyue_refill"],
 		hiddenCard(player, name) {
-			const shared = lib.skill.ysgsmanyue.shared;
-			return shared.names.includes(name) && player.hasCards("he", card => shared.isDamageCard(card));
+			const skillInfo = lib.skill.ysgsmanyue;
+			return skillInfo.names.includes(name) && player.hasCards("he", card => skillInfo.isDamageCard(card));
 		},
 		filter(event, player) {
-			const shared = lib.skill.ysgsmanyue.shared;
-			return player.hasCards("he", card => shared.isDamageCard(card)) && shared.options(event, player).length > 0;
+			const skillInfo = lib.skill.ysgsmanyue;
+			return player.hasCards("he", card => skillInfo.isDamageCard(card)) && skillInfo.options(event, player).length > 0;
 		},
 		chooseButton: {
 			dialog(event, player) {
-				const shared = lib.skill.ysgsmanyue.shared;
-				const list = shared.options(event, player).map(name => [get.type({ name }), "", name]);
+				const skillInfo = lib.skill.ysgsmanyue;
+				const list = skillInfo.options(event, player).map(name => [get.type({ name }), "", name]);
 				return ui.create.dialog("满月", [list, "vcard"]);
 			},
 			check(button) {
@@ -3302,7 +3299,7 @@ export const skills = {
 					const friendlyDamaged = game.hasPlayer(
 						target => target !== player && target.isDamaged() && get.attitude(player, target) > 0,
 					);
-					const ganhua = lib.skill.ysgsganhua.shared;
+					const ganhua = lib.skill.ysgsganhua;
 					let recruitValue = 0;
 					if (ganhua.isMoonGauss(player) && player.hasSkill("ysgsganhua")) {
 						for (const target of game.players) {
@@ -3317,10 +3314,10 @@ export const skills = {
 			},
 			backup(links, player) {
 				const name = links[0][2];
-				const shared = lib.skill.ysgsmanyue.shared;
+				const skillInfo = lib.skill.ysgsmanyue;
 				return {
 					filterCard(card) {
-						return shared.isDamageCard(card);
+						return skillInfo.isDamageCard(card);
 					},
 					position: "he",
 					selectCard: 1,
@@ -3358,15 +3355,15 @@ export const skills = {
 				range[1] = 1;
 			},
 			cardEnabled(card, player) {
-				const shared = lib.skill.ysgsmanyue.shared;
-				if (shared.isDamageCard(card)) return false;
+				const skillInfo = lib.skill.ysgsmanyue;
+				if (skillInfo.isDamageCard(card)) return false;
 				if (card.name === "tao" && game.hasPlayer(target => target !== player && target.isDamaged())) {
 					return true;
 				}
 			},
 			cardRespondable(card) {
-				const shared = lib.skill.ysgsmanyue.shared;
-				if (!shared.isDamageCard(card)) return;
+				const skillInfo = lib.skill.ysgsmanyue;
+				if (!skillInfo.isDamageCard(card)) return;
 				const event = _status.event;
 				if (event?.skill === "ysgsmanyue_backup") return;
 				return false;
@@ -3380,25 +3377,25 @@ export const skills = {
 				trigger: { target: "shaUnhirt", global: ["recoverAfter", "eventNeutralized"], player: "useCardAfter" },
 				forced: true,
 				filter(event, player, name) {
-					const shared = lib.skill.ysgsmanyue.shared;
+					const skillInfo = lib.skill.ysgsmanyue;
 					if (name === "shaUnhirt") {
 						if (!event.responded || event.shanRequired > 0) return false;
-						if (shared.isConverted(event.responded, player, "shan")) return true;
+						if (skillInfo.isConverted(event.responded, player, "shan")) return true;
 						return ["useCard", "respond"].some(type => player.getHistory(type, evt =>
-							evt.getParent("sha") === event && shared.isConverted(evt, player, "shan")).length > 0);
+							evt.getParent("sha") === event && skillInfo.isConverted(evt, player, "shan")).length > 0);
 					}
 					if (name === "recoverAfter") {
 						return event.player !== player && event.source === player && event.num > 0 &&
-							shared.isConverted(event.getParent("useCard"), player, "tao");
+							skillInfo.isConverted(event.getParent("useCard"), player, "tao");
 					}
 					if (name === "eventNeutralized") {
 						const neutralizer = event._neutralize_event;
 						const target = event.target;
 						return target && target !== player && event.card && get.type(event.card) === "trick" && get.name(event.card) !== "wuxie" &&
-							(shared.isConverted(neutralizer, player, "wuxie") || shared.isConverted(neutralizer?.getParent("useCard"), player, "wuxie"));
+							(skillInfo.isConverted(neutralizer, player, "wuxie") || skillInfo.isConverted(neutralizer?.getParent("useCard"), player, "wuxie"));
 					}
 					// 延时锦囊的无懈结算走判定阶段取消，而不是 eventNeutralized。
-					if (!shared.isConverted(event, player, "wuxie")) return false;
+					if (!skillInfo.isConverted(event, player, "wuxie")) return false;
 					const judge = event.getParent()?._trigger;
 					return judge?.name === "phaseJudge" && judge.player !== player && judge.cancelled === true;
 				},
@@ -3422,534 +3419,532 @@ export const skills = {
 			save: true,
 			skillTagFilter(player, tag) {
 				if (tag !== "respondShan" && tag !== "save") return false;
-				const shared = lib.skill.ysgsmanyue.shared;
-				return player.hasCards("he", card => shared.isDamageCard(card));
+				const skillInfo = lib.skill.ysgsmanyue;
+				return player.hasCards("he", card => skillInfo.isDamageCard(card));
 			},
 			effect: {
 				player(card, player, target) {
-					return lib.skill.ysgsmanyue.shared.recruitEffect(card, player, target);
+					return lib.skill.ysgsmanyue.recruitEffect(card, player, target);
 				},
 				player_use(card, player, target) {
-					return lib.skill.ysgsmanyue.shared.recruitEffect(card, player, target);
+					return lib.skill.ysgsmanyue.recruitEffect(card, player, target);
 				},
 			},
 			order: 9,
 			result: {
 				player(player) {
-					const shared = lib.skill.ysgsmanyue.shared;
-					return player.hasCards("he", card => shared.isDamageCard(card)) ? 1 : 0;
+					const skillInfo = lib.skill.ysgsmanyue;
+					return player.hasCards("he", card => skillInfo.isDamageCard(card)) ? 1 : 0;
 				},
 			},
 		},
 	},
 	ysgsganhua: {
-		shared: {
-			isMoonGauss(player) {
-				return Boolean(player) && [player.name, player.name1, player.name2].includes("月神高斯");
-			},
-			normalizeIdentity(identity) {
-				switch (identity) {
-					case "zhu":
-					case "zhong":
-					case "mingzhong":
-						return "zhong";
-					case "fan":
-						return "fan";
-					case "nei":
-						return "nei";
-					case "commoner":
-						return "commoner";
-					default:
-						return null;
-				}
-			},
-			getCampKey(plan, player, viewer) {
-				if (!plan || !player) return null;
-				if (plan.kind === "side") {
-					return typeof player.side === "boolean" ? `side:${player.side}` : null;
-				}
-				if (plan.kind === "identity") {
-					if (!(player === viewer || player === game.zhu || player.identityShown)) return null;
-					const identity = player === game.zhu ? "zhu" : player.identity;
-					const camp = this.normalizeIdentity(identity);
-					return camp ? `identity:${camp}` : null;
-				}
-				if (plan.kind === "guozhan") {
-					if (!player.identityShown) return null;
-					if (!player.identity || !player.group || ["unknown", "ye"].includes(player.identity)) return null;
-					return `guozhan:${player.identity}:${player.group}`;
-				}
-				return null;
-			},
-			getJoinCampKey(plan, source, viewer) {
-				if (!plan || !source) return null;
-				if (plan.kind === "side") return typeof plan.side === "boolean" ? `side:${plan.side}` : null;
-				if (plan.kind === "identity") {
-					if (!(source === viewer || source === game.zhu || source.identityShown)) return null;
-					return plan.identity ? `identity:${plan.identity}` : null;
-				}
-				if (plan.kind === "guozhan") {
-					const known = source === viewer || source.identityShown;
-					if (!known || !plan.identity || !plan.group) return null;
-					return `guozhan:${plan.identity}:${plan.group}`;
-				}
-				return null;
-			},
-			getModeKind() {
-				const mode = get.mode();
-				if (mode === "doudizhu") return "doudizhu";
-				if (mode === "identity") return _status.mode === "purple" ? "unsupported" : "identity";
-				if (mode === "guozhan") return "guozhan";
-				if (["versus", "chess", "stone"].includes(mode)) return "side";
-				return "unsupported";
-			},
-			hasPendingReplacements() {
-				return [_status.replacelist, _status.enemyreplacelist, _status.additionallist, _status.mylist, _status.enemylist].some(
-					list => Array.isArray(list) && list.length > 0,
-				);
-			},
-			getJoinPlan(source, target) {
-				if (!source || !target) return null;
-				if (target === game.zhu || target.identity === "zhu" || target.isZhu) return null;
-				const kind = this.getModeKind();
-				if (kind === "identity") {
-					if (target.special_identity) return null;
-					const identity = this.normalizeIdentity(source.identity);
-					if (identity !== "zhong" && identity !== "fan") return null;
-					const sourceKnown = Boolean(source.identityShown || source.isZhu || source === game.zhu);
-					const targetIdentity = this.normalizeIdentity(target.identity);
-					return {
-						kind,
-						identity,
-						fromLord: source.identity === "zhu",
-						same: Boolean(sourceKnown && targetIdentity === identity),
-					};
-				}
-				if (kind === "guozhan") {
-					if (!source.identityShown || !target.identityShown) return null;
-					if (target.isUnseen?.(0) || target.isUnseen?.(1)) return null;
-					if ([source.identity, target.identity].some(identity => !identity || ["unknown", "ye"].includes(identity))) {
-						return null;
-					}
-					if (!source.group || !target.group) return null;
-					return {
-						kind,
-						identity: source.identity,
-						group: source.group,
-						same: target.identity === source.identity && target.group === source.group,
-					};
-				}
-				if (kind === "side") {
-					if (typeof source.side !== "boolean" || typeof target.side !== "boolean") return null;
-					if (this.hasPendingReplacements()) return null;
-					if (target === game.friendZhu || target === game.enemyZhu || target === game.boss) return null;
-					const identity = this.normalizeIdentity(source.identity) ?? source.identity;
-					return {
-						kind,
-						side: source.side,
-						identity,
-						same: target.side === source.side,
-					};
-				}
-				return null;
-			},
-			isSameCamp(source, target) {
-				if (!source || !target) return false;
-				const kind = this.getModeKind();
-				if (kind === "doudizhu") {
-					const role = player => {
-						if (player === game.zhu || player.identity === "zhu" || player.isZhu) return "zhu";
-						if (player.identity === "fan") return "fan";
-						return null;
-					};
-					const sourceRole = role(source);
-					const targetRole = role(target);
-					return Boolean(sourceRole && targetRole && sourceRole === targetRole);
-				}
-				if (kind === "identity") {
-					const sourceCamp = this.normalizeIdentity(source === game.zhu ? "zhu" : source.identity);
-					const targetCamp = this.normalizeIdentity(target === game.zhu ? "zhu" : target.identity);
-					return Boolean(sourceCamp && sourceCamp !== "nei" && sourceCamp === targetCamp);
-				}
-				const plan = this.getJoinPlan(source, target);
-				return Boolean(plan?.same);
-			},
-			async join(source, target, plan = this.getJoinPlan(source, target)) {
-				if (!plan) return { ok: false, changed: false };
-				if (plan.kind === "identity") {
-					if (target.identity === plan.identity) return { ok: true, changed: false };
-					game.broadcastAll(
-						(target, identity) => {
-							target.identity = identity;
-							target.identityShown = true;
-							target.setIdentity();
-							target.showIdentity?.();
-						},
-						target,
-						plan.identity,
-					);
-					game.playSkillBgm("gs");
-					if (plan.fromLord) {
-						game.log(target, "以忠臣身份加入了", source, "的主公阵营");
-					} else {
-						game.log(target, "的身份牌变更为了", get.translation(plan.identity));
-					}
-					return { ok: true, changed: true };
-				}
-				if (plan.kind === "side") {
-					if (target.side === plan.side) return { ok: true, changed: false };
-					game.broadcastAll(
-						(target, source, identity, side) => {
-							target.side = side;
-							if (identity) target.identity = identity;
-							target.identityShown = true;
-							target.setIdentity();
-							target.showIdentity?.();
-							if (target.node?.identity && source.node?.identity) {
-								target.node.identity.dataset.color = source.node.identity.dataset.color;
-							}
-						},
-						target,
-						source,
-						plan.identity,
-						plan.side,
-					);
-					game.log(target, "加入了", source, "的阵营");
-					return { ok: true, changed: true };
-				}
-				if (plan.kind === "guozhan") {
-					if (target.identity === plan.identity && target.group === plan.group) return { ok: true, changed: false };
-					await target.changeGroup(plan.group);
-					game.broadcastAll(
-						(target, identity) => {
-							target.identity = identity;
-							target.identityShown = true;
-							target.setIdentity();
-							target.showIdentity?.();
-						},
-						target,
-						plan.identity,
-					);
-					game.log(target, "加入了", source, "的阵营");
-					return { ok: true, changed: true };
-				}
-				return { ok: false, changed: false };
-			},
-			async checkVictory(source, target, plan) {
-				if (_status.over || !plan || plan.same) return;
-				if (plan.kind === "identity") {
-					game.checkResult?.();
-					return;
-				}
-				if (plan.kind === "guozhan") {
-					game.tryResult?.();
-					return;
-				}
-				if (plan.kind === "side") {
-					if (this.hasPendingReplacements()) return;
-					const alive = game.players.filter(current => current.isAlive?.() && !current.isOut?.());
-					if (alive.some(current => current.side !== plan.side)) return;
-					const me = game.me?._trueMe || game.me;
-					if (typeof game.over === "function") {
-						game.over(me ? me.side === plan.side : true);
-					}
-				}
-			},
-			getProjectedHp(target, recover = 1) {
-				const hp = Math.max(0, Number(target?.getHp?.() ?? target?.hp) || 0);
-				const maxHp = Math.max(0, Number(target?.maxHp) || hp);
-				return Math.max(0, Math.min(maxHp, hp + recover));
-			},
-			publicDefensePerHand: 0.3,
-			publicDefenseCap: 3,
-			getPublicDefenseEstimate(target) {
-				const handCount = target?.countCards?.("h") ?? 0;
-				return Math.min(this.publicDefenseCap, handCount * this.publicDefensePerHand);
-			},
-			getPublicPower(player, viewer, options = {}) {
-				if (!player || !player.isAlive?.() || player.isOut?.()) return 0;
-				const hp = Math.max(0, Number(options.hp ?? player.getHp?.() ?? player.hp) || 0);
-				let power = hp * 2;
-				power += (player.countCards?.("h") ?? 0) * 0.7;
-				power += (player.countCards?.("e") ?? 0) * 1.4;
-				power += (player.countCards?.("j") ?? 0) * 0.25;
-				const visibleSkills =
-					player === viewer ||
-					get.mode() !== "guozhan" ||
-					Boolean(player.identityShown && !player.isUnseen?.(0) && !player.isUnseen?.(1));
-				if (visibleSkills) {
-					power += Math.min(player.getSkills?.().length ?? 0, 10) * 0.35;
-					const threat = Number(get.threaten?.(player, viewer)) || 1;
-					if (threat > 1) power += (threat - 1) * 1.5;
-				}
-				if (player.isZhu) power += 3;
-				return power;
-			},
-			getCampPower(plan, source, target, join, viewer) {
-				const campKey = join ? this.getJoinCampKey(plan, source, viewer) : this.getCampKey(plan, target, viewer);
-				if (!join && campKey === "identity:nei") return 0;
-				let total = 0;
-				for (const current of game.players) {
-					if (!current || current === target || !current.isAlive?.() || current.isOut?.()) continue;
-					if (join && current === source) {
-						total += this.getPublicPower(current, viewer);
-						continue;
-					}
-					if (!campKey) continue;
-					if (this.getCampKey(plan, current, viewer) === campKey) total += this.getPublicPower(current, viewer);
-				}
-				return total;
-			},
-			getCoreStatus(plan, source, target, join, viewer) {
-				const campKey = join ? this.getJoinCampKey(plan, source, viewer) : this.getCampKey(plan, target, viewer);
-				if (!campKey) return 0.5;
-				const coreList = plan.kind === "side" ? [game.friendZhu, game.enemyZhu, game.boss] : [game.zhu, game.friendZhu, game.enemyZhu];
-				let core = coreList.find(current => {
-					if (!current || current === target || current.isOut?.()) return false;
-					return this.getCampKey(plan, current, viewer) === campKey;
-				});
-				if (!core && join && source.isZhu) core = source;
-				if (!core) return 0.5;
-				if (!core.isAlive?.()) return 0;
-				const hp = Number(core.getHp?.() ?? core.hp) || 0;
-				return Math.max(0, Math.min(1, hp / Math.max(1, core.maxHp)));
-			},
-			getSurvivalPressure(target, options = {}) {
-				if (!target) return 0.5;
-				const hp = Math.max(0, Number(options.hp ?? target.getHp?.() ?? target.hp) || 0);
-				const hpRatio = target.maxHp ? Math.max(0, Math.min(1, hp / target.maxHp)) : 0.5;
-				const defense = options.includePrivate
-					? (target.countCards?.("h", card => ["shan", "tao", "jiu"].includes(card.name)) ?? 0)
-					: this.getPublicDefenseEstimate(target);
-				const guard = Math.min(3, defense) / 3;
-				return Math.max(0, Math.min(1, 1 - hpRatio * 0.72 - guard * 0.28));
-			},
-			normalizeAttitude(target, source) {
-				const attitude = Number(get.attitude(target, source)) || 0;
-				return Math.max(0, Math.min(1, (attitude + 5) / 10));
-			},
-			getAnalysisAttitude(source, target, plan, includePrivate) {
-				if (includePrivate) return this.normalizeAttitude(target, source);
-				if (plan.kind === "identity" && !target.identityShown && target !== game.zhu) return 0.5;
-				return this.normalizeAttitude(target, source);
-			},
-			getRecruitEndgameContext(source, target, plan = this.getJoinPlan(source, target), options = {}) {
-				const empty = { confirmed: false, bonus: 0, allyPower: 0, targetPowerAfterHeal: 0, ratio: 0 };
-				if (!source || !target || !plan || _status.over) return empty;
-				if (!source.isAlive?.() || source.isOut?.() || !target.isAlive?.() || target.isOut?.()) return empty;
-				if (this.hasPendingReplacements()) return empty;
-				const includePrivate = Boolean(options.includePrivate);
-				const viewer = includePrivate ? target : source;
-				const targetHp = Math.max(0, Number(options.hp ?? target.getHp?.() ?? target.hp) || 0);
-				const alive = game.players.filter(current => current && current.isAlive?.() && !current.isOut?.());
-				if (!alive.includes(target)) return empty;
-				const targetKey = this.getCampKey(plan, target, viewer);
-				const joinKey = this.getJoinCampKey(plan, source, viewer);
-				if (!targetKey || !joinKey || targetKey === joinKey) return empty;
-				for (const current of alive) {
-					if (current === target) continue;
-					const key = this.getCampKey(plan, current, viewer);
-					if (!key || key === targetKey || key !== joinKey) return empty;
-				}
-				const allyPower = this.getCampPower(plan, source, target, true, viewer);
-				const targetPowerAfterHeal = this.getPublicPower(target, viewer, { hp: targetHp });
-				const ratio = allyPower / Math.max(1, targetPowerAfterHeal);
-				const bonus = Math.min(1, Math.max(0, ratio - 1)) * 0.12;
-				return { confirmed: true, bonus, allyPower, targetPowerAfterHeal, ratio };
-			},
-			evaluateSurrender(source, target, includePrivate = false, options = {}) {
-				const plan = this.getJoinPlan(source, target);
-				const empty = {
-					supported: false,
-					same: false,
-					score: 0,
-					baseScore: 0,
-					powerEdge: 0,
-					winEdge: 0,
-					survival: 0,
-					coreEdge: 0,
-					attitude: 0,
-					endgameBonus: 0,
-					endgameConfirmed: false,
-					endgameRatio: 0,
-				};
-				if (!plan) return empty;
-				if (plan.same) {
-					const viewer = includePrivate ? target : source;
-					const sameKnown = viewer === target || Boolean(target.identityShown) || plan.kind !== "identity";
-					if (sameKnown) {
-						return {
-							supported: true,
-							same: true,
-							score: 1,
-							baseScore: 1,
-							powerEdge: 1,
-							winEdge: 1,
-							survival: 1,
-							coreEdge: 0.5,
-							attitude: 1,
-							endgameBonus: 0,
-							endgameConfirmed: false,
-							endgameRatio: 0,
-						};
-					}
-				}
-				const viewer = includePrivate ? target : source;
-				const targetHp = Math.max(0, Number(options.hp ?? target.getHp?.() ?? target.hp) || 0);
-				const targetPower = this.getPublicPower(target, viewer, { hp: targetHp });
-				const joinPower = this.getCampPower(plan, source, target, true, viewer) + targetPower * 0.75;
-				const stayPower = this.getCampPower(plan, source, target, false, viewer) + targetPower;
-				const totalPower = joinPower + stayPower;
-				const powerEdge = totalPower > 0 ? joinPower / totalPower : 0.5;
-				const joinCore = this.getCoreStatus(plan, source, target, true, viewer);
-				const stayCore = this.getCoreStatus(plan, source, target, false, viewer);
-				const joinWin = joinPower * (0.8 + joinCore * 0.4);
-				const stayWin = stayPower * (0.8 + stayCore * 0.4);
-				const winEdge = joinWin + stayWin > 0 ? joinWin / (joinWin + stayWin) : 0.5;
-				const coreEdge = (joinCore - stayCore + 1) / 2;
-				const survival = this.getSurvivalPressure(target, { includePrivate, hp: targetHp });
-				const attitude = this.getAnalysisAttitude(source, target, plan, includePrivate);
-				const baseScore = powerEdge * 0.35 + winEdge * 0.3 + survival * 0.2 + coreEdge * 0.1 + attitude * 0.05;
-				const endgame = this.getRecruitEndgameContext(source, target, plan, { includePrivate, hp: targetHp });
-				const score = baseScore + endgame.bonus;
+		isMoonGauss(player) {
+			return Boolean(player) && [player.name, player.name1, player.name2].includes("月神高斯");
+		},
+		normalizeIdentity(identity) {
+			switch (identity) {
+				case "zhu":
+				case "zhong":
+				case "mingzhong":
+					return "zhong";
+				case "fan":
+					return "fan";
+				case "nei":
+					return "nei";
+				case "commoner":
+					return "commoner";
+				default:
+					return null;
+			}
+		},
+		getCampKey(plan, player, viewer) {
+			if (!plan || !player) return null;
+			if (plan.kind === "side") {
+				return typeof player.side === "boolean" ? `side:${player.side}` : null;
+			}
+			if (plan.kind === "identity") {
+				if (!(player === viewer || player === game.zhu || player.identityShown)) return null;
+				const identity = player === game.zhu ? "zhu" : player.identity;
+				const camp = this.normalizeIdentity(identity);
+				return camp ? `identity:${camp}` : null;
+			}
+			if (plan.kind === "guozhan") {
+				if (!player.identityShown) return null;
+				if (!player.identity || !player.group || ["unknown", "ye"].includes(player.identity)) return null;
+				return `guozhan:${player.identity}:${player.group}`;
+			}
+			return null;
+		},
+		getJoinCampKey(plan, source, viewer) {
+			if (!plan || !source) return null;
+			if (plan.kind === "side") return typeof plan.side === "boolean" ? `side:${plan.side}` : null;
+			if (plan.kind === "identity") {
+				if (!(source === viewer || source === game.zhu || source.identityShown)) return null;
+				return plan.identity ? `identity:${plan.identity}` : null;
+			}
+			if (plan.kind === "guozhan") {
+				const known = source === viewer || source.identityShown;
+				if (!known || !plan.identity || !plan.group) return null;
+				return `guozhan:${plan.identity}:${plan.group}`;
+			}
+			return null;
+		},
+		getModeKind() {
+			const mode = get.mode();
+			if (mode === "doudizhu") return "doudizhu";
+			if (mode === "identity") return _status.mode === "purple" ? "unsupported" : "identity";
+			if (mode === "guozhan") return "guozhan";
+			if (["versus", "chess", "stone"].includes(mode)) return "side";
+			return "unsupported";
+		},
+		hasPendingReplacements() {
+			return [_status.replacelist, _status.enemyreplacelist, _status.additionallist, _status.mylist, _status.enemylist].some(
+				list => Array.isArray(list) && list.length > 0,
+			);
+		},
+		getJoinPlan(source, target) {
+			if (!source || !target) return null;
+			if (target === game.zhu || target.identity === "zhu" || target.isZhu) return null;
+			const kind = this.getModeKind();
+			if (kind === "identity") {
+				if (target.special_identity) return null;
+				const identity = this.normalizeIdentity(source.identity);
+				if (identity !== "zhong" && identity !== "fan") return null;
+				const sourceKnown = Boolean(source.identityShown || source.isZhu || source === game.zhu);
+				const targetIdentity = this.normalizeIdentity(target.identity);
 				return {
-					supported: true,
-					same: false,
-					score,
-					baseScore,
-					powerEdge,
-					winEdge,
-					survival,
-					coreEdge,
-					attitude,
-					endgameBonus: endgame.bonus,
-					endgameConfirmed: endgame.confirmed,
-					endgameRatio: endgame.ratio,
+					kind,
+					identity,
+					fromLord: source.identity === "zhu",
+					same: Boolean(sourceKnown && targetIdentity === identity),
 				};
-			},
-			isAcceptable(analysis) {
-				return Boolean(analysis?.supported && !analysis.same && analysis.score >= 0.62 && analysis.powerEdge >= 0.5);
-			},
-			shouldJoin(source, target) {
-				const analysis = this.evaluateSurrender(source, target, true);
-				if (!analysis.supported) return false;
-				if (analysis.same) return true;
-				return this.isAcceptable(analysis);
-			},
-			getRecruitValue(source, target, options = {}) {
-				if (!source || !target || target === source) return 0;
-				if (!this.isMoonGauss(source)) return 0;
-				const sourceSkills = source.getSkills?.() ?? source.skills ?? [];
-				if (!sourceSkills.includes("ysgsganhua")) return 0;
-				if (get.mode() === "doudizhu") return 0;
-				if (!target.isAlive?.() || target.isOut?.()) return 0;
-				if (target === game.zhu || target.identity === "zhu" || target.isZhu) return 0;
-				const analysis = this.evaluateSurrender(source, target, false, options);
-				if (!analysis.supported || analysis.same) return 0;
-				return this.isAcceptable(analysis) ? analysis.score : 0;
-			},
-			getRecruitTargetValue(source, target, recover = 1) {
-				if (!target?.isDamaged?.()) return 0;
-				return this.getRecruitValue(source, target, { hp: this.getProjectedHp(target, recover) });
-			},
-			getBattlePressure(source) {
-				let allyPower = this.getPublicPower(source, source);
-				let enemyPower = 0;
-				for (const current of game.players) {
-					if (!current || current === source || !current.isAlive?.() || current.isOut?.()) continue;
-					const attitude = get.attitude(source, current);
-					if (attitude > 0) allyPower += this.getPublicPower(current, source);
-					else if (attitude < 0) enemyPower += this.getPublicPower(current, source);
+			}
+			if (kind === "guozhan") {
+				if (!source.identityShown || !target.identityShown) return null;
+				if (target.isUnseen?.(0) || target.isUnseen?.(1)) return null;
+				if ([source.identity, target.identity].some(identity => !identity || ["unknown", "ye"].includes(identity))) {
+					return null;
 				}
-				const total = allyPower + enemyPower;
-				return total > 0 ? enemyPower / total : 0.5;
-			},
-			shouldTransform(source, target) {
-				if (!source) return true;
-				const mode = get.mode();
-				const pressure = this.getBattlePressure(source);
-				const damageCards = source.countCards?.("h", card => lib.skill.ysgsmanyue.shared.isDamageCard(card)) ?? 0;
-				const hp = Number(source.getHp?.() ?? source.hp) || 0;
-				if (mode === "doudizhu") {
-					return pressure >= 0.55 || hp <= 2 || damageCards >= 2;
-				}
-				const allies = game.players.filter(current => current !== source && current.isAlive?.() && get.attitude(source, current) > 0);
-				const recruitables = game.players.filter(current => {
-					if (current === source || current === target || !current.isAlive?.() || current.isOut?.()) return false;
-					const value = current.isDamaged?.() ? this.getRecruitTargetValue(source, current) : this.getRecruitValue(source, current);
-					return value > 0;
-				});
-				const damagedAllies = allies.filter(current => current.isDamaged?.());
-				if (recruitables.length >= 2 && pressure < 0.7) return false;
-				if (damagedAllies.length > 0 && pressure < 0.65) return false;
-				if (pressure < 0.45) return false;
-				if (recruitables.length === 0 && pressure >= 0.5) return true;
-				if (damageCards >= 2 && pressure >= 0.5) return true;
-				return hp <= 2;
-			},
-			async chooseTransform(player, target) {
-				const result = await player
-					.chooseBool(`${get.translation("ysgsganhua")}：是否将武将牌切换为日冕高斯？`)
-					.set("ai", () => lib.skill.ysgsganhua.shared.shouldTransform(player, target))
-					.forResult();
-				if (result?.bool) return this.switchToEclipse(player);
-				return false;
-			},
-			async switchToEclipse(player) {
-				if (!player?.isAlive()) return false;
-				const oldNames = [player.name1, player.name2].filter(name => name && lib.character[name]);
-				if (!oldNames.includes("月神高斯") || oldNames.includes("日冕高斯") || !lib.character["日冕高斯"]) {
-					return false;
-				}
-				const state = {
-					hp: player.hp,
-					maxHp: player.maxHp,
-					singleHp: player.singleHp,
-					hujia: player.hujia,
+				if (!source.group || !target.group) return null;
+				return {
+					kind,
+					identity: source.identity,
+					group: source.group,
+					same: target.identity === source.identity && target.group === source.group,
 				};
-				const newNames = oldNames.map(name => (name === "月神高斯" ? "日冕高斯" : name));
-				await player.changeCharacter(newNames, true);
-				player.maxHp = state.maxHp;
-				player.hp = Math.min(state.hp, player.maxHp);
-				player.singleHp = state.singleHp;
-				if (typeof state.hujia === "number") player.hujia = state.hujia;
-				player.update();
-				if (player.hasSkill("ysgsmanyue")) await player.removeSkills("ysgsmanyue");
-				if (player.hasSkill("ysgsganhua")) await player.removeSkills("ysgsganhua");
-				if (!player.hasSkill("rmgsrimian")) await player.addSkills("rmgsrimian");
-				lib.skill.rmgsrimian.shared.refreshMarks(player);
+			}
+			if (kind === "side") {
+				if (typeof source.side !== "boolean" || typeof target.side !== "boolean") return null;
+				if (this.hasPendingReplacements()) return null;
+				if (target === game.friendZhu || target === game.enemyZhu || target === game.boss) return null;
+				const identity = this.normalizeIdentity(source.identity) ?? source.identity;
+				return {
+					kind,
+					side: source.side,
+					identity,
+					same: target.side === source.side,
+				};
+			}
+			return null;
+		},
+		isSameCamp(source, target) {
+			if (!source || !target) return false;
+			const kind = this.getModeKind();
+			if (kind === "doudizhu") {
+				const role = player => {
+					if (player === game.zhu || player.identity === "zhu" || player.isZhu) return "zhu";
+					if (player.identity === "fan") return "fan";
+					return null;
+				};
+				const sourceRole = role(source);
+				const targetRole = role(target);
+				return Boolean(sourceRole && targetRole && sourceRole === targetRole);
+			}
+			if (kind === "identity") {
+				const sourceCamp = this.normalizeIdentity(source === game.zhu ? "zhu" : source.identity);
+				const targetCamp = this.normalizeIdentity(target === game.zhu ? "zhu" : target.identity);
+				return Boolean(sourceCamp && sourceCamp !== "nei" && sourceCamp === targetCamp);
+			}
+			const plan = this.getJoinPlan(source, target);
+			return Boolean(plan?.same);
+		},
+		async join(source, target, plan = this.getJoinPlan(source, target)) {
+			if (!plan) return { ok: false, changed: false };
+			if (plan.kind === "identity") {
+				if (target.identity === plan.identity) return { ok: true, changed: false };
+				game.broadcastAll(
+					(target, identity) => {
+						target.identity = identity;
+						target.identityShown = true;
+						target.setIdentity();
+						target.showIdentity?.();
+					},
+					target,
+					plan.identity,
+				);
 				game.playSkillBgm("gs");
-				game.log(player, "将武将牌切换为【日冕高斯】");
-				player.$skill("日冕高斯", "legend", "fire");
-				return true;
-			},
+				if (plan.fromLord) {
+					game.log(target, "以忠臣身份加入了", source, "的主公阵营");
+				} else {
+					game.log(target, "的身份牌变更为了", get.translation(plan.identity));
+				}
+				return { ok: true, changed: true };
+			}
+			if (plan.kind === "side") {
+				if (target.side === plan.side) return { ok: true, changed: false };
+				game.broadcastAll(
+					(target, source, identity, side) => {
+						target.side = side;
+						if (identity) target.identity = identity;
+						target.identityShown = true;
+						target.setIdentity();
+						target.showIdentity?.();
+						if (target.node?.identity && source.node?.identity) {
+							target.node.identity.dataset.color = source.node.identity.dataset.color;
+						}
+					},
+					target,
+					source,
+					plan.identity,
+					plan.side,
+				);
+				game.log(target, "加入了", source, "的阵营");
+				return { ok: true, changed: true };
+			}
+			if (plan.kind === "guozhan") {
+				if (target.identity === plan.identity && target.group === plan.group) return { ok: true, changed: false };
+				await target.changeGroup(plan.group);
+				game.broadcastAll(
+					(target, identity) => {
+						target.identity = identity;
+						target.identityShown = true;
+						target.setIdentity();
+						target.showIdentity?.();
+					},
+					target,
+					plan.identity,
+				);
+				game.log(target, "加入了", source, "的阵营");
+				return { ok: true, changed: true };
+			}
+			return { ok: false, changed: false };
+		},
+		async checkVictory(source, target, plan) {
+			if (_status.over || !plan || plan.same) return;
+			if (plan.kind === "identity") {
+				game.checkResult?.();
+				return;
+			}
+			if (plan.kind === "guozhan") {
+				game.tryResult?.();
+				return;
+			}
+			if (plan.kind === "side") {
+				if (this.hasPendingReplacements()) return;
+				const alive = game.players.filter(current => current.isAlive?.() && !current.isOut?.());
+				if (alive.some(current => current.side !== plan.side)) return;
+				const me = game.me?._trueMe || game.me;
+				if (typeof game.over === "function") {
+					game.over(me ? me.side === plan.side : true);
+				}
+			}
+		},
+		getProjectedHp(target, recover = 1) {
+			const hp = Math.max(0, Number(target?.getHp?.() ?? target?.hp) || 0);
+			const maxHp = Math.max(0, Number(target?.maxHp) || hp);
+			return Math.max(0, Math.min(maxHp, hp + recover));
+		},
+		publicDefensePerHand: 0.3,
+		publicDefenseCap: 3,
+		getPublicDefenseEstimate(target) {
+			const handCount = target?.countCards?.("h") ?? 0;
+			return Math.min(this.publicDefenseCap, handCount * this.publicDefensePerHand);
+		},
+		getPublicPower(player, viewer, options = {}) {
+			if (!player || !player.isAlive?.() || player.isOut?.()) return 0;
+			const hp = Math.max(0, Number(options.hp ?? player.getHp?.() ?? player.hp) || 0);
+			let power = hp * 2;
+			power += (player.countCards?.("h") ?? 0) * 0.7;
+			power += (player.countCards?.("e") ?? 0) * 1.4;
+			power += (player.countCards?.("j") ?? 0) * 0.25;
+			const visibleSkills =
+				player === viewer ||
+				get.mode() !== "guozhan" ||
+				Boolean(player.identityShown && !player.isUnseen?.(0) && !player.isUnseen?.(1));
+			if (visibleSkills) {
+				power += Math.min(player.getSkills?.().length ?? 0, 10) * 0.35;
+				const threat = Number(get.threaten?.(player, viewer)) || 1;
+				if (threat > 1) power += (threat - 1) * 1.5;
+			}
+			if (player.isZhu) power += 3;
+			return power;
+		},
+		getCampPower(plan, source, target, join, viewer) {
+			const campKey = join ? this.getJoinCampKey(plan, source, viewer) : this.getCampKey(plan, target, viewer);
+			if (!join && campKey === "identity:nei") return 0;
+			let total = 0;
+			for (const current of game.players) {
+				if (!current || current === target || !current.isAlive?.() || current.isOut?.()) continue;
+				if (join && current === source) {
+					total += this.getPublicPower(current, viewer);
+					continue;
+				}
+				if (!campKey) continue;
+				if (this.getCampKey(plan, current, viewer) === campKey) total += this.getPublicPower(current, viewer);
+			}
+			return total;
+		},
+		getCoreStatus(plan, source, target, join, viewer) {
+			const campKey = join ? this.getJoinCampKey(plan, source, viewer) : this.getCampKey(plan, target, viewer);
+			if (!campKey) return 0.5;
+			const coreList = plan.kind === "side" ? [game.friendZhu, game.enemyZhu, game.boss] : [game.zhu, game.friendZhu, game.enemyZhu];
+			let core = coreList.find(current => {
+				if (!current || current === target || current.isOut?.()) return false;
+				return this.getCampKey(plan, current, viewer) === campKey;
+			});
+			if (!core && join && source.isZhu) core = source;
+			if (!core) return 0.5;
+			if (!core.isAlive?.()) return 0;
+			const hp = Number(core.getHp?.() ?? core.hp) || 0;
+			return Math.max(0, Math.min(1, hp / Math.max(1, core.maxHp)));
+		},
+		getSurvivalPressure(target, options = {}) {
+			if (!target) return 0.5;
+			const hp = Math.max(0, Number(options.hp ?? target.getHp?.() ?? target.hp) || 0);
+			const hpRatio = target.maxHp ? Math.max(0, Math.min(1, hp / target.maxHp)) : 0.5;
+			const defense = options.includePrivate
+				? (target.countCards?.("h", card => ["shan", "tao", "jiu"].includes(card.name)) ?? 0)
+				: this.getPublicDefenseEstimate(target);
+			const guard = Math.min(3, defense) / 3;
+			return Math.max(0, Math.min(1, 1 - hpRatio * 0.72 - guard * 0.28));
+		},
+		normalizeAttitude(target, source) {
+			const attitude = Number(get.attitude(target, source)) || 0;
+			return Math.max(0, Math.min(1, (attitude + 5) / 10));
+		},
+		getAnalysisAttitude(source, target, plan, includePrivate) {
+			if (includePrivate) return this.normalizeAttitude(target, source);
+			if (plan.kind === "identity" && !target.identityShown && target !== game.zhu) return 0.5;
+			return this.normalizeAttitude(target, source);
+		},
+		getRecruitEndgameContext(source, target, plan = this.getJoinPlan(source, target), options = {}) {
+			const empty = { confirmed: false, bonus: 0, allyPower: 0, targetPowerAfterHeal: 0, ratio: 0 };
+			if (!source || !target || !plan || _status.over) return empty;
+			if (!source.isAlive?.() || source.isOut?.() || !target.isAlive?.() || target.isOut?.()) return empty;
+			if (this.hasPendingReplacements()) return empty;
+			const includePrivate = Boolean(options.includePrivate);
+			const viewer = includePrivate ? target : source;
+			const targetHp = Math.max(0, Number(options.hp ?? target.getHp?.() ?? target.hp) || 0);
+			const alive = game.players.filter(current => current && current.isAlive?.() && !current.isOut?.());
+			if (!alive.includes(target)) return empty;
+			const targetKey = this.getCampKey(plan, target, viewer);
+			const joinKey = this.getJoinCampKey(plan, source, viewer);
+			if (!targetKey || !joinKey || targetKey === joinKey) return empty;
+			for (const current of alive) {
+				if (current === target) continue;
+				const key = this.getCampKey(plan, current, viewer);
+				if (!key || key === targetKey || key !== joinKey) return empty;
+			}
+			const allyPower = this.getCampPower(plan, source, target, true, viewer);
+			const targetPowerAfterHeal = this.getPublicPower(target, viewer, { hp: targetHp });
+			const ratio = allyPower / Math.max(1, targetPowerAfterHeal);
+			const bonus = Math.min(1, Math.max(0, ratio - 1)) * 0.12;
+			return { confirmed: true, bonus, allyPower, targetPowerAfterHeal, ratio };
+		},
+		evaluateSurrender(source, target, includePrivate = false, options = {}) {
+			const plan = this.getJoinPlan(source, target);
+			const empty = {
+				supported: false,
+				same: false,
+				score: 0,
+				baseScore: 0,
+				powerEdge: 0,
+				winEdge: 0,
+				survival: 0,
+				coreEdge: 0,
+				attitude: 0,
+				endgameBonus: 0,
+				endgameConfirmed: false,
+				endgameRatio: 0,
+			};
+			if (!plan) return empty;
+			if (plan.same) {
+				const viewer = includePrivate ? target : source;
+				const sameKnown = viewer === target || Boolean(target.identityShown) || plan.kind !== "identity";
+				if (sameKnown) {
+					return {
+						supported: true,
+						same: true,
+						score: 1,
+						baseScore: 1,
+						powerEdge: 1,
+						winEdge: 1,
+						survival: 1,
+						coreEdge: 0.5,
+						attitude: 1,
+						endgameBonus: 0,
+						endgameConfirmed: false,
+						endgameRatio: 0,
+					};
+				}
+			}
+			const viewer = includePrivate ? target : source;
+			const targetHp = Math.max(0, Number(options.hp ?? target.getHp?.() ?? target.hp) || 0);
+			const targetPower = this.getPublicPower(target, viewer, { hp: targetHp });
+			const joinPower = this.getCampPower(plan, source, target, true, viewer) + targetPower * 0.75;
+			const stayPower = this.getCampPower(plan, source, target, false, viewer) + targetPower;
+			const totalPower = joinPower + stayPower;
+			const powerEdge = totalPower > 0 ? joinPower / totalPower : 0.5;
+			const joinCore = this.getCoreStatus(plan, source, target, true, viewer);
+			const stayCore = this.getCoreStatus(plan, source, target, false, viewer);
+			const joinWin = joinPower * (0.8 + joinCore * 0.4);
+			const stayWin = stayPower * (0.8 + stayCore * 0.4);
+			const winEdge = joinWin + stayWin > 0 ? joinWin / (joinWin + stayWin) : 0.5;
+			const coreEdge = (joinCore - stayCore + 1) / 2;
+			const survival = this.getSurvivalPressure(target, { includePrivate, hp: targetHp });
+			const attitude = this.getAnalysisAttitude(source, target, plan, includePrivate);
+			const baseScore = powerEdge * 0.35 + winEdge * 0.3 + survival * 0.2 + coreEdge * 0.1 + attitude * 0.05;
+			const endgame = this.getRecruitEndgameContext(source, target, plan, { includePrivate, hp: targetHp });
+			const score = baseScore + endgame.bonus;
+			return {
+				supported: true,
+				same: false,
+				score,
+				baseScore,
+				powerEdge,
+				winEdge,
+				survival,
+				coreEdge,
+				attitude,
+				endgameBonus: endgame.bonus,
+				endgameConfirmed: endgame.confirmed,
+				endgameRatio: endgame.ratio,
+			};
+		},
+		isAcceptable(analysis) {
+			return Boolean(analysis?.supported && !analysis.same && analysis.score >= 0.62 && analysis.powerEdge >= 0.5);
+		},
+		shouldJoin(source, target) {
+			const analysis = this.evaluateSurrender(source, target, true);
+			if (!analysis.supported) return false;
+			if (analysis.same) return true;
+			return this.isAcceptable(analysis);
+		},
+		getRecruitValue(source, target, options = {}) {
+			if (!source || !target || target === source) return 0;
+			if (!this.isMoonGauss(source)) return 0;
+			const sourceSkills = source.getSkills?.() ?? source.skills ?? [];
+			if (!sourceSkills.includes("ysgsganhua")) return 0;
+			if (get.mode() === "doudizhu") return 0;
+			if (!target.isAlive?.() || target.isOut?.()) return 0;
+			if (target === game.zhu || target.identity === "zhu" || target.isZhu) return 0;
+			const analysis = this.evaluateSurrender(source, target, false, options);
+			if (!analysis.supported || analysis.same) return 0;
+			return this.isAcceptable(analysis) ? analysis.score : 0;
+		},
+		getRecruitTargetValue(source, target, recover = 1) {
+			if (!target?.isDamaged?.()) return 0;
+			return this.getRecruitValue(source, target, { hp: this.getProjectedHp(target, recover) });
+		},
+		getBattlePressure(source) {
+			let allyPower = this.getPublicPower(source, source);
+			let enemyPower = 0;
+			for (const current of game.players) {
+				if (!current || current === source || !current.isAlive?.() || current.isOut?.()) continue;
+				const attitude = get.attitude(source, current);
+				if (attitude > 0) allyPower += this.getPublicPower(current, source);
+				else if (attitude < 0) enemyPower += this.getPublicPower(current, source);
+			}
+			const total = allyPower + enemyPower;
+			return total > 0 ? enemyPower / total : 0.5;
+		},
+		shouldTransform(source, target) {
+			if (!source) return true;
+			const mode = get.mode();
+			const pressure = this.getBattlePressure(source);
+			const damageCards = source.countCards?.("h", card => lib.skill.ysgsmanyue.isDamageCard(card)) ?? 0;
+			const hp = Number(source.getHp?.() ?? source.hp) || 0;
+			if (mode === "doudizhu") {
+				return pressure >= 0.55 || hp <= 2 || damageCards >= 2;
+			}
+			const allies = game.players.filter(current => current !== source && current.isAlive?.() && get.attitude(source, current) > 0);
+			const recruitables = game.players.filter(current => {
+				if (current === source || current === target || !current.isAlive?.() || current.isOut?.()) return false;
+				const value = current.isDamaged?.() ? this.getRecruitTargetValue(source, current) : this.getRecruitValue(source, current);
+				return value > 0;
+			});
+			const damagedAllies = allies.filter(current => current.isDamaged?.());
+			if (recruitables.length >= 2 && pressure < 0.7) return false;
+			if (damagedAllies.length > 0 && pressure < 0.65) return false;
+			if (pressure < 0.45) return false;
+			if (recruitables.length === 0 && pressure >= 0.5) return true;
+			if (damageCards >= 2 && pressure >= 0.5) return true;
+			return hp <= 2;
+		},
+		async chooseTransform(player, target) {
+			const result = await player
+				.chooseBool(`${get.translation("ysgsganhua")}：是否将武将牌切换为日冕高斯？`)
+				.set("ai", () => lib.skill.ysgsganhua.shouldTransform(player, target))
+				.forResult();
+			if (result?.bool) return this.switchToEclipse(player);
+			return false;
+		},
+		async switchToEclipse(player) {
+			if (!player?.isAlive()) return false;
+			const oldNames = [player.name1, player.name2].filter(name => name && lib.character[name]);
+			if (!oldNames.includes("月神高斯") || oldNames.includes("日冕高斯") || !lib.character["日冕高斯"]) {
+				return false;
+			}
+			const state = {
+				hp: player.hp,
+				maxHp: player.maxHp,
+				singleHp: player.singleHp,
+				hujia: player.hujia,
+			};
+			const newNames = oldNames.map(name => (name === "月神高斯" ? "日冕高斯" : name));
+			await player.changeCharacter(newNames, true);
+			player.maxHp = state.maxHp;
+			player.hp = Math.min(state.hp, player.maxHp);
+			player.singleHp = state.singleHp;
+			if (typeof state.hujia === "number") player.hujia = state.hujia;
+			player.update();
+			if (player.hasSkill("ysgsmanyue")) await player.removeSkills("ysgsmanyue");
+			if (player.hasSkill("ysgsganhua")) await player.removeSkills("ysgsganhua");
+			if (!player.hasSkill("rmgsrimian")) await player.addSkills("rmgsrimian");
+			lib.skill.rmgsrimian.refreshMarks(player);
+			game.playSkillBgm("gs");
+			game.log(player, "将武将牌切换为【日冕高斯】");
+			player.$skill("日冕高斯", "legend", "fire");
+			return true;
 		},
 		trigger: { global: "recoverAfter", player: "phaseUseBegin" },
 		forced: true,
 		locked: false,
 		filter(event, player, triggername) {
-			const shared = lib.skill.ysgsganhua.shared;
-			if (!shared.isMoonGauss(player)) return false;
+			const skillInfo = lib.skill.ysgsganhua;
+			if (!skillInfo.isMoonGauss(player)) return false;
 			if (triggername === "phaseUseBegin") return true;
 			if (event.source !== player || event.player === player) return false;
 			if (!event.num || event.num <= 0 || !event.player?.isAlive()) return false;
 			if (event.player === game.zhu || event.player.identity === "zhu" || event.player.isZhu) return false;
 			if ([game.friendZhu, game.enemyZhu, game.boss].includes(event.player)) return false;
-			if (shared.isSameCamp(player, event.player)) return false;
+			if (skillInfo.isSameCamp(player, event.player)) return false;
 			return true;
 		},
 		logTarget(event) {
 			return event.player;
 		},
 		async content(event, trigger, player) {
-			const shared = lib.skill.ysgsganhua.shared;
+			const skillInfo = lib.skill.ysgsganhua;
 			if (event.triggername === "phaseUseBegin") {
-				await shared.chooseTransform(player);
+				await skillInfo.chooseTransform(player);
 				return;
 			}
 			const target = trigger.player;
 			if (get.mode() !== "doudizhu") {
-				const plan = shared.getJoinPlan(player, target);
+				const plan = skillInfo.getJoinPlan(player, target);
 				if (!plan) {
 					game.log(target, "无法在当前模式或身份下安全地加入", player, "的阵营");
 					return;
@@ -3960,11 +3955,11 @@ export const skills = {
 					.set("ai", () => {
 						const target = get.player();
 						const source = get.event().source;
-						return lib.skill.ysgsganhua.shared.shouldJoin(source, target);
+						return lib.skill.ysgsganhua.shouldJoin(source, target);
 					})
 					.forResult();
 				if (result?.bool) {
-					const joined = await shared.join(player, target, plan);
+					const joined = await skillInfo.join(player, target, plan);
 					if (!joined?.ok) {
 						game.log(target, "加入", player, "的阵营失败");
 						return;
@@ -3972,7 +3967,7 @@ export const skills = {
 					if (joined.changed) {
 						player.$skill("感化", "legend", "blue");
 						target.chat("其实，我早就找回奥特精神了");
-						await shared.checkVictory(player, target, plan);
+						await skillInfo.checkVictory(player, target, plan);
 					} else {
 						game.log(target, "已与你处于同一阵营");
 					}
@@ -3980,83 +3975,81 @@ export const skills = {
 				}
 				target.chat("但是我拒绝");
 			}
-			await shared.chooseTransform(player, target);
+			await skillInfo.chooseTransform(player, target);
 		},
 	},
 	rmgsrimian: {
 		locked: true,
 		group: ["rmgsrimian_use", "rmgsrimian_heart", "rmgsrimian_spade", "rmgsrimian_gain", "rmgsrimian_mark"],
-		shared: {
-			markTags: [
-				"rmgsrimian_mark_red",
-				"rmgsrimian_mark_black",
-				"rmgsrimian_mark_heart",
-				"rmgsrimian_mark_diamond",
-				"rmgsrimian_mark_spade",
-				"rmgsrimian_mark_club",
-			],
-			getCardMarkTags(card) {
-				const marks = [];
-				if (!card) return marks;
-				const color = get.color(card, false);
-				const suit = get.suit(card, false);
-				if (color === "red") marks.push("rmgsrimian_mark_red");
-				else if (color === "black") marks.push("rmgsrimian_mark_black");
-				if (suit === "heart") marks.push("rmgsrimian_mark_heart");
-				else if (suit === "diamond") marks.push("rmgsrimian_mark_diamond");
-				else if (suit === "spade") marks.push("rmgsrimian_mark_spade");
-				else if (suit === "club") marks.push("rmgsrimian_mark_club");
-				return marks;
-			},
-			canKeepMarks(player, card) {
-				const owner = get.owner?.(card);
-				return Boolean(owner && owner !== player && owner.hasSkill?.("rmgsrimian") && (owner.getCards?.("h") ?? []).includes(card));
-			},
-			clearCardMarks(player, card) {
-				if (!player || !card || this.canKeepMarks(player, card)) return;
-				for (const tag of this.markTags) {
-					if (card.hasGaintag?.(tag)) player.removeGaintag(tag, [card]);
-				}
-			},
-			clearMarks(player) {
-				if (!player) return;
-				const cards = [...new Set([...(player.rmgsrimianMarkedCards ?? []), ...(player.getCards?.("h") ?? [])])];
-				for (const card of cards) this.clearCardMarks(player, card);
-				player.rmgsrimianMarkedCards = [];
-			},
-			refreshMarks(player) {
-				if (!player) return;
-				if (!player.hasSkill?.("rmgsrimian")) {
-					this.clearMarks(player);
-					return;
-				}
-				const hand = player.getCards?.("h") ?? [];
-				for (const card of player.rmgsrimianMarkedCards ?? []) {
-					if (!hand.includes(card)) this.clearCardMarks(player, card);
-				}
-				const marked = [];
-				for (const card of hand) {
-					const desired = this.getCardMarkTags(card);
-					const current = this.markTags.filter(tag => card.hasGaintag?.(tag));
-					if (current.length === desired.length && current.every((tag, index) => tag === desired[index])) {
-						if (desired.length) marked.push(card);
-						continue;
-					}
-					for (const tag of current) player.removeGaintag(tag, [card]);
-					for (const tag of desired) player.addGaintag(card, tag);
+		markTags: [
+			"rmgsrimian_mark_red",
+			"rmgsrimian_mark_black",
+			"rmgsrimian_mark_heart",
+			"rmgsrimian_mark_diamond",
+			"rmgsrimian_mark_spade",
+			"rmgsrimian_mark_club",
+		],
+		getCardMarkTags(card) {
+			const marks = [];
+			if (!card) return marks;
+			const color = get.color(card, false);
+			const suit = get.suit(card, false);
+			if (color === "red") marks.push("rmgsrimian_mark_red");
+			else if (color === "black") marks.push("rmgsrimian_mark_black");
+			if (suit === "heart") marks.push("rmgsrimian_mark_heart");
+			else if (suit === "diamond") marks.push("rmgsrimian_mark_diamond");
+			else if (suit === "spade") marks.push("rmgsrimian_mark_spade");
+			else if (suit === "club") marks.push("rmgsrimian_mark_club");
+			return marks;
+		},
+		canKeepMarks(player, card) {
+			const owner = get.owner?.(card);
+			return Boolean(owner && owner !== player && owner.hasSkill?.("rmgsrimian") && (owner.getCards?.("h") ?? []).includes(card));
+		},
+		clearCardMarks(player, card) {
+			if (!player || !card || this.canKeepMarks(player, card)) return;
+			for (const tag of this.markTags) {
+				if (card.hasGaintag?.(tag)) player.removeGaintag(tag, [card]);
+			}
+		},
+		clearMarks(player) {
+			if (!player) return;
+			const cards = [...new Set([...(player.rmgsrimianMarkedCards ?? []), ...(player.getCards?.("h") ?? [])])];
+			for (const card of cards) this.clearCardMarks(player, card);
+			player.rmgsrimianMarkedCards = [];
+		},
+		refreshMarks(player) {
+			if (!player) return;
+			if (!player.hasSkill?.("rmgsrimian")) {
+				this.clearMarks(player);
+				return;
+			}
+			const hand = player.getCards?.("h") ?? [];
+			for (const card of player.rmgsrimianMarkedCards ?? []) {
+				if (!hand.includes(card)) this.clearCardMarks(player, card);
+			}
+			const marked = [];
+			for (const card of hand) {
+				const desired = this.getCardMarkTags(card);
+				const current = this.markTags.filter(tag => card.hasGaintag?.(tag));
+				if (current.length === desired.length && current.every((tag, index) => tag === desired[index])) {
 					if (desired.length) marked.push(card);
+					continue;
 				}
-				player.rmgsrimianMarkedCards = marked;
-			},
+				for (const tag of current) player.removeGaintag(tag, [card]);
+				for (const tag of desired) player.addGaintag(card, tag);
+				if (desired.length) marked.push(card);
+			}
+			player.rmgsrimianMarkedCards = marked;
 		},
 		init(player) {
-			lib.skill.rmgsrimian.shared.refreshMarks(player);
+			lib.skill.rmgsrimian.refreshMarks(player);
 		},
 		init2(player) {
-			lib.skill.rmgsrimian.shared.refreshMarks(player);
+			lib.skill.rmgsrimian.refreshMarks(player);
 		},
 		onremove(player) {
-			lib.skill.rmgsrimian.shared.clearMarks(player);
+			lib.skill.rmgsrimian.clearMarks(player);
 		},
 		mod: {
 			targetInRange(card) {
@@ -4077,7 +4070,7 @@ export const skills = {
 					return player.hasSkill("rmgsrimian");
 				},
 				async content(event, trigger, player) {
-					lib.skill.rmgsrimian.shared.refreshMarks(player);
+					lib.skill.rmgsrimian.refreshMarks(player);
 				},
 			},
 			gain: {
@@ -4157,7 +4150,7 @@ export const skills = {
 		inherit: "aohonghei",
 		group: ["aohonghei_use", "aohonghei_mark", "yzrmgsyuzhou_place", "yzrmgsyuzhou_gain"],
 		onremove(player) {
-			lib.skill.aohonghei.shared.onremove(player);
+			lib.skill.aohonghei.refreshOnRemove(player);
 			const cards = player.getExpansions("yzrmgsyuzhou_yu");
 			if (cards.length) {
 				player.loseToDiscardpile(cards);
@@ -4198,14 +4191,14 @@ export const skills = {
 					if (!player.isIn()) return false;
 					const yu = player.getExpansions("yzrmgsyuzhou_yu");
 					if (!yu.length) return false;
-					const cards = lib.skill.aohonghei.shared.getNewDiscardCards(event);
+					const cards = lib.skill.aohonghei.getNewDiscardCards(event);
 					return cards.some(card => yu.some(yuCard => get.number(yuCard) === get.number(card)));
 				},
 				async content(event, trigger, player) {
 					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
 					const yu = player.getExpansions("yzrmgsyuzhou_yu").slice();
 					if (!yu.length) return;
-					const cards = lib.skill.aohonghei.shared.getNewDiscardCards(trigger);
+					const cards = lib.skill.aohonghei.getNewDiscardCards(trigger);
 					const nums = Array.from(new Set(yu.map(yuCard => get.number(yuCard)).filter(num => cards.some(card => get.number(card) === num))));
 					if (!nums.length) return;
 					const targets = yu.filter(yuCard => nums.includes(get.number(yuCard)));
@@ -4298,29 +4291,21 @@ export const skills = {
 			const cards = player.getExpansions("mbysqixi");
 			if (cards.length) player.loseToDiscardpile(cards);
 		},
-		shared: {
-			available(player, name) {
-				return lib.inpile.includes(name) && ["basic", "trick"].includes(get.type(name)) &&
-					!player.getRoundHistory("useCard", evt => evt.card?.name === name).length &&
-					!player.getRoundHistory("respond", evt => evt.card?.name === name).length;
-			},
-			canConvert(event, player, card, info) {
-				if (!event?.filterCard || !Array.isArray(info) || !this.available(player, info[2])) return false;
-				if (info[2] === "sha" && player.hasSkill("mbysranshao") && info[3] !== "fire") return false;
-				return event.filterCard(get.autoViewAs({ name: info[2], nature: info[3] }, [card]), player, event);
-			},
-			options(event, player) {
-				if (!event?.filterCard) return [];
-				const cards = player.getExpansions("mbysqixi");
-				return get.inpileVCardList(info => this.available(player, info[2]))
-					.filter(info => cards.some(card => this.canConvert(event, player, card, info)));
-			},
+		getOptions(event, player, cards = player.getExpansions("mbysqixi")) {
+			if (!event?.filterCard || !cards.length) return [];
+			return get.inpileVCardList(info => lib.skill.mbysqixi.hiddenCard(player, info[2]))
+				.filter(info => {
+					if (info[2] === "sha" && player.hasSkill("mbysranshao") && info[3] !== "fire") return false;
+					return cards.some(card => event.filterCard(get.autoViewAs({ name: info[2], nature: info[3] }, [card]), player, event));
+				});
 		},
 		filter(event, player) {
-			return lib.skill.mbysqixi.shared.options(event, player).length > 0;
+			return lib.skill.mbysqixi.getOptions(event, player).length > 0;
 		},
 		hiddenCard(player, name) {
-			return player.getExpansions("mbysqixi").length > 0 && lib.skill.mbysqixi.shared.available(player, name);
+			return player.getExpansions("mbysqixi").length > 0 && lib.inpile.includes(name) && ["basic", "trick"].includes(get.type(name)) &&
+				!player.getRoundHistory("useCard", evt => evt.card?.name === name).length &&
+				!player.getRoundHistory("respond", evt => evt.card?.name === name).length;
 		},
 		chooseButton: {
 			dialog(event, player) {
@@ -4328,7 +4313,7 @@ export const skills = {
 				dialog.add("选择一张“气”");
 				dialog.add(player.getExpansions("mbysqixi"));
 				dialog.add("选择转化的牌");
-				dialog.add([lib.skill.mbysqixi.shared.options(event, player), "vcard"]);
+				dialog.add([lib.skill.mbysqixi.getOptions(event, player), "vcard"]);
 				return dialog;
 			},
 			select: 2,
@@ -4337,18 +4322,22 @@ export const skills = {
 				const selected = ui.selected.buttons;
 				const link = button.link;
 				const event = get.event().getParent();
-				const shared = lib.skill.mbysqixi.shared;
 				const materials = player.getExpansions("mbysqixi");
+				const canConvert = (cards, info) => {
+					if (!event?.filterCard || !lib.skill.mbysqixi.hiddenCard(player, info[2])) return false;
+					if (info[2] === "sha" && player.hasSkill("mbysranshao") && info[3] !== "fire") return false;
+					return cards.some(card => event.filterCard(get.autoViewAs({ name: info[2], nature: info[3] }, [card]), player, event));
+				};
 				if (!selected.length) {
-					if (Array.isArray(link)) return materials.some(card => shared.canConvert(event, player, card, link));
-					return materials.includes(link) && shared.options(event, player).some(info => shared.canConvert(event, player, link, info));
+					if (Array.isArray(link)) return canConvert(materials, link);
+					return materials.includes(link) && lib.skill.mbysqixi.getOptions(event, player, [link]).length > 0;
 				}
 				if (selected.length !== 1) return false;
 				const first = selected[0].link;
 				if (Array.isArray(first)) {
-					return materials.includes(link) && shared.canConvert(event, player, link, first);
+					return materials.includes(link) && canConvert([link], first);
 				}
-				return materials.includes(first) && Array.isArray(link) && shared.canConvert(event, player, first, link);
+				return materials.includes(first) && Array.isArray(link) && canConvert([first], link);
 			},
 			check(button) {
 				const player = get.player();

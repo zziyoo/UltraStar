@@ -1049,40 +1049,6 @@ export const skills = {
 		forced: true,
 		locked: false,
 		trigger: { player: "phaseUseBegin" },
-		shared: {
-			mieTargetScore(player, target, damage) {
-				if (target === player || !target.isIn()) return -Infinity;
-				const effect = get.damageEffect(target, player, player);
-				if (effect <= 0) return effect * damage;
-				const lethal = get.attitude(player, target) < 0 && target.getHp() + (target.hujia || 0) <= damage;
-				return effect * damage + (lethal ? 4 : 0);
-			},
-			chooseMode(player) {
-				const marks = player.countMark("skkjimie_liexi");
-				if (marks <= 0) return "取消";
-				const targets = game.filterPlayer(target => target !== player);
-				const enemies = targets.filter(target => get.attitude(player, target) < 0);
-				const damage = Math.ceil(marks / 2);
-				const bestMie = Math.max(-Infinity, ...targets.map(target => this.mieTargetScore(player, target, damage)));
-				const canFinish = enemies.some(target => get.damageEffect(target, player, player) > 0 &&
-					target.getHp() + (target.hujia || 0) <= damage);
-				// “闪”只解除次数限制，不解除距离、禁用牌或目标限制。
-				let useful = 0, attacks = 0;
-				for (const card of player.getCards("h")) {
-					if (!lib.filter.cardEnabled(card, player) || player.getUseValue(card, true, false) <= 0) continue;
-					useful++;
-					if (get.tag(card, "damage") && enemies.some(target =>
-						player.canUse(card, target, true, false) && get.effect(target, card, player, player) > 0)) attacks++;
-				}
-				if (bestMie > 0) {
-					if (canFinish || !attacks || useful < 2) return "极恶技·灭";
-					// 灭立即获得全部摸牌收益；启动资源不足时不赌后续摸牌。
-					if (useful < Math.ceil(marks / 2) && attacks < 2) return "极恶技·灭";
-					return "极恶技·闪";
-				}
-				return useful > 0 ? "极恶技·闪" : "取消";
-			},
-		},
 		async content(event, trigger, player) {
 			let currentMarks = player.countMark("skkjimie_liexi");
 			const toAdd = Math.min(5, 10 - currentMarks);
@@ -1096,7 +1062,32 @@ export const skills = {
 			const choiceList = ["极恶技·闪：你使用前" + x + "张牌无次数限制", "极恶技·灭：对一名角色造成" + y + "点伤害并摸" + x + "张牌"];
 			const controlResult = await player
 				.chooseControl("极恶技·闪", "极恶技·灭", "取消")
-				.set("ai", () => lib.skill.skkjimie.shared.chooseMode(get.player()))
+				.set("ai", () => {
+					const player = get.player();
+					const marks = player.countMark("skkjimie_liexi");
+					if (marks <= 0) return "取消";
+					const targets = game.filterPlayer(target => target !== player);
+					const enemies = targets.filter(target => get.attitude(player, target) < 0);
+					const damage = Math.ceil(marks / 2);
+					const hasMieTarget = targets.some(target => target.isIn() && get.damageEffect(target, player, player) > 0);
+					const canFinish = enemies.some(target => get.damageEffect(target, player, player) > 0 &&
+						target.getHp() + (target.hujia || 0) <= damage);
+					// “闪”只解除次数限制，不解除距离、禁用牌或目标限制。
+					let useful = 0, attacks = 0;
+					for (const card of player.getCards("h")) {
+						if (!lib.filter.cardEnabled(card, player) || player.getUseValue(card, true, false) <= 0) continue;
+						useful++;
+						if (get.tag(card, "damage") && enemies.some(target =>
+							player.canUse(card, target, true, false) && get.effect(target, card, player, player) > 0)) attacks++;
+					}
+					if (hasMieTarget) {
+						if (canFinish || !attacks || useful < 2) return "极恶技·灭";
+						// 灭立即获得全部摸牌收益；启动资源不足时不赌后续摸牌。
+						if (useful < Math.ceil(marks / 2) && attacks < 2) return "极恶技·灭";
+						return "极恶技·闪";
+					}
+					return useful > 0 ? "极恶技·闪" : "取消";
+				})
 				.set("choiceList", choiceList)
 				.set("prompt", "寂灭：请选择一项")
 				.forResult();
@@ -1124,7 +1115,13 @@ export const skills = {
 							.chooseTarget(true, "选择一名其他角色造成" + damage + "点伤害", (card, player, target) => {
 								return target != player;
 							})
-							.set("ai", target => lib.skill.skkjimie.shared.mieTargetScore(player, target, damage))
+							.set("ai", target => {
+								if (target === player || !target.isIn()) return -Infinity;
+								const effect = get.damageEffect(target, player, player);
+								if (effect <= 0) return effect * damage;
+								const lethal = get.attitude(player, target) < 0 && target.getHp() + (target.hujia || 0) <= damage;
+								return effect * damage + (lethal ? 4 : 0);
+							})
 							.forResult();
 						await player.draw(mieCount);
 						if (targetResult.targets?.length > 0) {
