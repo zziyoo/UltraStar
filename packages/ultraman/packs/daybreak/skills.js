@@ -675,71 +675,69 @@ export const skills = {
 	wlgswl: {
 		inherit: "aohonghei",
 		group: ["aohonghei_use", "aohonghei_mark", "wlgswl_gain", "wlgswl_reset"],
-		shared: {
-			damagedCards: new WeakSet(),
-			getDamageCards(event) {
-				return [...new Set([event.card, ...(event.card?.cards ?? []), ...(event.cards ?? [])])].filter(card => get.itemtype(card) === "card");
-			},
-			hasDamaged(card) {
-				if (this.damagedCards.has(card)) return true;
-				const damaged = (game.players ?? []).concat(game.dead ?? [], game.additionaldead ?? []).some(player => player.getAllHistory("damage").some(event => event.num > 0 && !event.unreal && this.getDamageCards(event).includes(card)));
-				if (damaged) this.damagedCards.add(card);
-				return damaged;
-			},
-			getUsed(player) {
-				const used = player.storage.wlgswl_turn === game.phaseNumber ? player.getStorage("wlgswl_used") : [];
-				return [...new Set([...used, ...player.getHistory("gain", event => event.getParent()?.name === "wlgswl_gain").flatMap(event => event.cards.map(card => card.name))])];
-			},
-			getDiscardSource(event, card) {
-				const parent = event.getParent?.();
-				const related = parent?.name === "orderingDiscard" ? parent.relatedEvent || parent.getParent() : null;
-				const players = [...new Set([...(game.players ?? []), ...(game.dead ?? []), ...(game.additionaldead ?? [])])];
-				const contains = loss => Boolean(loss && ["hs", "es", "js", "ss", "xs", "cards2"].some(key => loss[key]?.includes(card)));
-				for (const current of players) {
-					if (contains(event.getl?.(current))) return current;
-				}
-				if (event.name === "lose" && event.player && contains(event)) return event.player;
-				if (!related) return null;
-				for (const current of players) {
-					const losses = current.getAllHistory("lose", loss => {
-						if (!contains(loss)) return false;
-						for (let evt = loss; evt; ) {
-							if (evt === related) return true;
-							const next = evt.getParent?.();
-							if (!next || next === evt || next.name === "game") break;
-							evt = next;
-						}
-						return false;
-					});
-					if (losses.length) return current;
-				}
-				return null;
-			},
-			isFutureGainable(player, card) {
-				if (!player.isIn() || !player.hasSkill("wlgswl") || get.itemtype(card) !== "card" || get.position(card, true) !== "d" || !card.name) return false;
-				if (this.getUsed(player).includes(card.name) || player.getCards("h").some(hand => hand.name === card.name)) return false;
-				return !this.hasDamaged(card);
-			},
+		damagedCards: new WeakSet(),
+		getDamageCards(event) {
+			return [...new Set([event.card, ...(event.card?.cards ?? []), ...(event.cards ?? [])])].filter(card => get.itemtype(card) === "card");
+		},
+		hasDamaged(card) {
+			if (this.damagedCards.has(card)) return true;
+			const damaged = (game.players ?? []).concat(game.dead ?? [], game.additionaldead ?? []).some(player => player.getAllHistory("damage").some(event => event.num > 0 && !event.unreal && this.getDamageCards(event).includes(card)));
+			if (damaged) this.damagedCards.add(card);
+			return damaged;
+		},
+		getUsed(player) {
+			const used = player.storage.wlgswl_turn === game.phaseNumber ? player.getStorage("wlgswl_used") : [];
+			return [...new Set([...used, ...player.getHistory("gain", event => event.getParent()?.name === "wlgswl_gain").flatMap(event => event.cards.map(card => card.name))])];
+		},
+		getDiscardSource(event, card) {
+			const parent = event.getParent?.();
+			const related = parent?.name === "orderingDiscard" ? parent.relatedEvent || parent.getParent() : null;
+			const players = [...new Set([...(game.players ?? []), ...(game.dead ?? []), ...(game.additionaldead ?? [])])];
+			const contains = loss => Boolean(loss && ["hs", "es", "js", "ss", "xs", "cards2"].some(key => loss[key]?.includes(card)));
+			for (const current of players) {
+				if (contains(event.getl?.(current))) return current;
+			}
+			if (event.name === "lose" && event.player && contains(event)) return event.player;
+			if (!related) return null;
+			for (const current of players) {
+				const losses = current.getAllHistory("lose", loss => {
+					if (!contains(loss)) return false;
+					for (let evt = loss; evt; ) {
+						if (evt === related) return true;
+						const next = evt.getParent?.();
+						if (!next || next === evt || next.name === "game") break;
+						evt = next;
+					}
+					return false;
+				});
+				if (losses.length) return current;
+			}
+			return null;
+		},
+		isFutureGainable(player, card) {
+			if (!player.isIn() || !player.hasSkill("wlgswl") || get.itemtype(card) !== "card" || get.position(card, true) !== "d" || !card.name) return false;
+			if (this.getUsed(player).includes(card.name) || player.getCards("h").some(hand => hand.name === card.name)) return false;
+			return !this.hasDamaged(card);
 		},
 		onremove(player) {
-			lib.skill.aohonghei.shared.onremove(player);
+			lib.skill.aohonghei.refreshOnRemove(player);
 		},
 		subSkill: {
 			gain: {
 				trigger: { global: ["loseAfter", "loseAsyncAfter", "cardsDiscardAfter"] },
 				forced: true,
 				filter(event, player) {
-					return lib.skill.aohonghei.shared.getNewDiscardCards(event).some(card => lib.skill.wlgswl.shared.isFutureGainable(player, card));
+					return lib.skill.aohonghei.getNewDiscardCards(event).some(card => lib.skill.wlgswl.isFutureGainable(player, card));
 				},
 				async content(event, trigger, player) {
-					for (const card of lib.skill.aohonghei.shared.getNewDiscardCards(trigger)) {
-						if (!lib.skill.wlgswl.shared.isFutureGainable(player, card)) continue;
-						const used = lib.skill.wlgswl.shared.getUsed(player).slice();
+					for (const card of lib.skill.aohonghei.getNewDiscardCards(trigger)) {
+						if (!lib.skill.wlgswl.isFutureGainable(player, card)) continue;
+						const used = lib.skill.wlgswl.getUsed(player).slice();
 						used.push(card.name);
 						player.setStorage("wlgswl_turn", game.phaseNumber);
 						player.setStorage("wlgswl_used", used);
 						game.playSkillBgm("gs");
-						const source = lib.skill.wlgswl.shared.getDiscardSource(trigger, card);
+						const source = lib.skill.wlgswl.getDiscardSource(trigger, card);
 						if (source?.isIn()) {
 							const result = await player.chooseControl("获得此牌", "令来源摸一张牌")
 								.set("prompt", "未来：" + get.translation(card) + "（来源：" + get.translation(source) + "）")

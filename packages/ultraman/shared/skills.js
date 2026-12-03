@@ -3,71 +3,69 @@ export const skills = {
 	aohonghei: {
 		locked: true,
 		group: ["aohonghei_use", "aohonghei_mark"],
-		shared: {
-			markTags: ["aohonghei_mark_red", "aohonghei_mark_black"],
-			hasEffect(player) {
-				return Boolean(player?.isIn() && player.hasSkill("aohonghei_use"));
-			},
-			getCardMarkTags(card) {
-				const color = get.color(card, false);
-				return color === "red" ? ["aohonghei_mark_red"] : color === "black" ? ["aohonghei_mark_black"] : [];
-			},
-			clearCardMarks(player, card) {
-				const owner = get.owner(card);
-				if (owner && owner !== player && this.hasEffect(owner) && owner.getCards("h").includes(card)) return;
+		markTags: ["aohonghei_mark_red", "aohonghei_mark_black"],
+		hasEffect(player) {
+			return Boolean(player?.isIn() && player.hasSkill("aohonghei_use"));
+		},
+		getCardMarkTags(card) {
+			const color = get.color(card, false);
+			return color === "red" ? ["aohonghei_mark_red"] : color === "black" ? ["aohonghei_mark_black"] : [];
+		},
+		clearCardMarks(player, card) {
+			const owner = get.owner(card);
+			if (owner && owner !== player && this.hasEffect(owner) && owner.getCards("h").includes(card)) return;
+			for (const tag of this.markTags) {
+				if (card.hasGaintag(tag)) player.removeGaintag(tag, [card]);
+			}
+		},
+		clearMarks(player) {
+			for (const card of new Set([...(player.aohongheiMarkedCards ?? []), ...player.getCards("h")])) this.clearCardMarks(player, card);
+			delete player.aohongheiMarkedCards;
+		},
+		refreshMarks(player) {
+			if (!this.hasEffect(player)) {
+				this.clearMarks(player);
+				return;
+			}
+			const hand = player.getCards("h");
+			for (const card of player.aohongheiMarkedCards ?? []) {
+				if (!hand.includes(card)) this.clearCardMarks(player, card);
+			}
+			for (const card of hand) {
+				const desired = this.getCardMarkTags(card);
 				for (const tag of this.markTags) {
-					if (card.hasGaintag(tag)) player.removeGaintag(tag, [card]);
+					if (card.hasGaintag(tag) && !desired.includes(tag)) player.removeGaintag(tag, [card]);
 				}
-			},
-			clearMarks(player) {
-				for (const card of new Set([...(player.aohongheiMarkedCards ?? []), ...player.getCards("h")])) this.clearCardMarks(player, card);
-				delete player.aohongheiMarkedCards;
-			},
-			refreshMarks(player) {
-				if (!this.hasEffect(player)) {
-					this.clearMarks(player);
-					return;
+				for (const tag of desired) {
+					if (!card.hasGaintag(tag)) player.addGaintag(card, tag);
 				}
-				const hand = player.getCards("h");
-				for (const card of player.aohongheiMarkedCards ?? []) {
-					if (!hand.includes(card)) this.clearCardMarks(player, card);
-				}
-				for (const card of hand) {
-					const desired = this.getCardMarkTags(card);
-					for (const tag of this.markTags) {
-						if (card.hasGaintag(tag) && !desired.includes(tag)) player.removeGaintag(tag, [card]);
-					}
-					for (const tag of desired) {
-						if (!card.hasGaintag(tag)) player.addGaintag(card, tag);
-					}
-				}
-				player.aohongheiMarkedCards = hand;
-			},
-			getNewDiscardCards(event) {
-				if (!event || typeof event.getd !== "function") return [];
-				if (event.name === "lose" && event.getParent()?.name === "loseAsync") return [];
-				let cards = event.getd();
-				if (!cards.length && event.name === "lose") cards = event.cards ?? [];
-				return [...new Set(cards)].filter(card => get.itemtype(card) === "card" && get.position(card, true) === "d");
-			},
-			onremove(player) {
-				this.refreshMarks(player);
-				if (!this.hasEffect(player)) return;
-				const next = game.createEvent("aohonghei_restore", false);
-				next.player = player;
-				next.setContent(async (event, trigger, player) => {
-					if (lib.skill.aohonghei.shared.hasEffect(player)) player.addSkillTrigger(["aohonghei_use", "aohonghei_mark"]);
-				});
-			},
+			}
+			player.aohongheiMarkedCards = hand;
+		},
+		getNewDiscardCards(event) {
+			if (!event || typeof event.getd !== "function") return [];
+			if (event.name === "lose" && event.getParent()?.name === "loseAsync") return [];
+			let cards = event.getd();
+			if (!cards.length && event.name === "lose") cards = event.cards ?? [];
+			return [...new Set(cards)].filter(card => get.itemtype(card) === "card" && get.position(card, true) === "d");
+		},
+		refreshOnRemove(player) {
+			this.refreshMarks(player);
+			if (!this.hasEffect(player)) return;
+			const next = game.createEvent("aohonghei_restore", false);
+			next.player = player;
+			next.setContent(async (event, trigger, player) => {
+				if (lib.skill.aohonghei.hasEffect(player)) player.addSkillTrigger(["aohonghei_use", "aohonghei_mark"]);
+			});
 		},
 		init(player) {
-			lib.skill.aohonghei.shared.refreshMarks(player);
+			lib.skill.aohonghei.refreshMarks(player);
 		},
 		init2(player) {
-			lib.skill.aohonghei.shared.refreshMarks(player);
+			lib.skill.aohonghei.refreshMarks(player);
 		},
 		onremove(player) {
-			lib.skill.aohonghei.shared.onremove(player);
+			lib.skill.aohonghei.refreshOnRemove(player);
 		},
 		subSkill: {
 			mark: {
@@ -83,13 +81,12 @@ export const skills = {
 					return true;
 				},
 				async content(event, trigger, player) {
-					lib.skill.aohonghei.shared.refreshMarks(player);
+					lib.skill.aohonghei.refreshMarks(player);
 				},
 			},
 			use: {
 				trigger: { player: "useCard1" },
 				forced: true,
-				locked: true,
 				popup: false,
 				filter(event) {
 					return Boolean(event.card);
