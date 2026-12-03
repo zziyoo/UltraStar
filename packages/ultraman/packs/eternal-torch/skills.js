@@ -4301,8 +4301,8 @@ export const skills = {
 		shared: {
 			available(player, name) {
 				return lib.inpile.includes(name) && ["basic", "trick"].includes(get.type(name)) &&
-					!player.getHistory("useCard", evt => evt.card?.name === name).length &&
-					!player.getHistory("respond", evt => evt.card?.name === name).length;
+					!player.getRoundHistory("useCard", evt => evt.card?.name === name).length &&
+					!player.getRoundHistory("respond", evt => evt.card?.name === name).length;
 			},
 			canConvert(event, player, card, info) {
 				if (!event?.filterCard || !Array.isArray(info) || !this.available(player, info[2])) return false;
