@@ -9,6 +9,7 @@
 import { ui, get } from "../../../../../noname.js";
 import { CURRENCIES, CHARACTER_PICKER_PAGE_SIZE, CHALLENGE_TOTAL_LEVELS, CURRENCY_LABEL, LIBRARY_TEXT, RUN_MODE, RUN_MODE_LABEL, SKILL_SLOTS, SLOT_COUNT, STAT_IDS } from "../config.js";
 import { stats } from "../data/stats.js";
+import { getRogueBgmVolume, setRogueBgmVolume } from "../bgm.js";
 import { bindTap } from "../../ui/overlay.js";
 import {
 	addButton,
@@ -199,6 +200,35 @@ function buildSlotCard(api, index) {
 	return card;
 }
 
+/** 存档页音量入口，沿用扩展设置的 10% 档位，不属于任何单独存档。 */
+function buildVolumeControl(parent) {
+	const row = ui.create.div(".wm-rogue-volume", parent);
+	const label = document.createElement("label");
+	label.textContent = "BGM音量";
+	label.htmlFor = "wm-rogue-volume-range";
+	row.appendChild(label);
+	const slider = document.createElement("input");
+	slider.id = "wm-rogue-volume-range";
+	slider.className = "wm-rogue-volume-slider";
+	slider.type = "range";
+	slider.min = "0";
+	slider.max = "100";
+	slider.step = "10";
+	row.appendChild(slider);
+	const value = ui.create.div(".wm-rogue-volume-value", row);
+	const paint = () => {
+		const percent = Math.round(getRogueBgmVolume() * 100);
+		slider.value = String(percent);
+		value.textContent = percent + "%";
+	};
+	paint();
+	slider.onfocus = paint;
+	slider.oninput = () => {
+		const percent = setRogueBgmVolume(slider.value);
+		value.textContent = percent + "%";
+	};
+}
+
 function renderSlots(api) {
 	const wide = !get.is.phoneLayout();
 	// openOverlay 返回居中层（stage），面板靠 CSS 的 margin:auto 居中，不再用 JS 算像素边距
@@ -206,6 +236,7 @@ function renderSlots(api) {
 	const panel = ui.create.div(".wm-rogue-panel", stage);
 	const layout = sizeSlotPage(panel, wide);
 	buildTitlebar(panel, "存档记录", () => api.leaveMode());
+	buildVolumeControl(panel);
 	panel.appendChild(buildSlotTable(api, layout));
 }
 

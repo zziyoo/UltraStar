@@ -2630,6 +2630,48 @@ await check("技能 BGM：非肉鸽模式照常播放，原有互斥逻辑不变
 	}
 });
 
+await check("存档页 BGM 音量：读取旧配置、原位调整、全局保存与重进同步", async () => {
+	const key = "extension_奥特之星_rogue_bgm_volume";
+	const prevRogue = lib.config[key];
+	const prevVolume = lib.config.volumn_background;
+	const saveConfig = game.saveConfig;
+	try {
+		// 桩的 saveConfig 只记日志，这里补齐本体同步写 lib.config 的语义。
+		game.saveConfig = (name, value, ...args) => {
+			lib.config[name] = value;
+			return saveConfig(name, value, ...args);
+		};
+		freshWorld();
+		lib.config[key] = 70;
+		session();
+		const slider = nodesWithClass("wm-rogue-volume")[0]?.querySelector(".wm-rogue-volume-slider");
+		assert(slider, "存档页应该有音量滑条");
+		assertEqual(slider.value, "70", "读取原扩展音量");
+		assertEqual(slider.step, "10", "沿用原设置档位");
+		const lobbyAudio = stub.createdAudios.find(node => node.src === cfg.LOBBY_BGM);
+		assertEqual(lobbyAudio.volume, 0.7, "大厅音量初值");
+		const runBefore = JSON.stringify(lib.storage);
+		slider.value = "0";
+		slider.oninput();
+		assertEqual(lib.config[key], 0, "音量保存到扩展配置");
+		assertEqual(lobbyAudio.volume, 0, "拖动立即静音");
+		assertEqual(nodesWithClass("wm-rogue-volume-value")[0].textContent, "0%", "同步显示百分比");
+		assertEqual(JSON.stringify(lib.storage), runBefore, "不修改肉鸽存档");
+		assertEqual(lib.config.volumn_background, prevVolume, "本体音量不变");
+		rogueBgm.setRogueBgmVolume("40");
+		session();
+		const restored = nodesWithClass("wm-rogue-volume")[0]?.querySelector(".wm-rogue-volume-slider");
+		assertEqual(restored?.value, "40", "另一入口修改后重进显示同一配置");
+		assertEqual(lobbyAudio.volume, 0.4, "重进按已保存音量播放");
+		return "0% 静音 / 40% 重进恢复 / 与存档和本体音量隔离";
+	} finally {
+		game.saveConfig = saveConfig;
+		if (prevRogue === undefined) delete lib.config[key];
+		else lib.config[key] = prevRogue;
+		rogueBgm.refreshRogueBgmVolume();
+	}
+});
+
 await check("肉鸽 BGM 独立音量：本体调最低不影响、肉鸽 0% 即时静音、与本体互不污染", async () => {
 	const prevVolume = lib.config.volumn_background;
 	const prevRogue = lib.config.extension_奥特之星_rogue_bgm_volume;

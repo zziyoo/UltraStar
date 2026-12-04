@@ -25,6 +25,17 @@ const CSS = `
 	text-shadow: 0 2px 4px rgba(0,0,0,0.85); }
 /* 返回定位在标题栏内（titlebar 是 relative），所以永远不会贴到屏幕边缘 */
 .wm-rogue-back { position: absolute; right: 8px; top: 3px; }
+/* 存档页音量行：不占标题栏空间，窄屏也不会与返回按钮重叠。 */
+#wm-rogue-overlay .wm-rogue-volume { position: static !important; display: flex !important;
+	align-items: center; justify-content: center; gap: 12px; box-sizing: border-box;
+	padding: 6px 12px; margin-bottom: 14px; min-height: 38px; border-radius: 6px;
+	background: rgba(0,0,0,0.45); color: #fff; }
+#wm-rogue-overlay .wm-rogue-volume label { flex: none; white-space: nowrap; font-size: 15px; }
+#wm-rogue-overlay .wm-rogue-volume input[type="range"] { position: static !important;
+	flex: 1 1 160px; min-width: 0; max-width: 260px; margin: 0; height: 28px;
+	accent-color: #ffb347; cursor: pointer; touch-action: none; }
+#wm-rogue-overlay .wm-rogue-volume-value { position: static !important; display: block !important;
+	flex: 0 0 48px; text-align: right; font-size: 16px; color: #ffd08a; white-space: nowrap; }
 /* 两列由 <table> 承载（见 slots.js 的 buildSlotTable），这里只负责卡片与文字的外观 */
 .wm-rogue-card { position: relative; min-height: 104px; padding: 12px 14px; border-radius: 8px;
 	text-align: left; box-sizing: border-box;

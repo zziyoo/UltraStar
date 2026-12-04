@@ -1,8 +1,8 @@
 // 奥特之星·肉鸽 背景音乐：大厅（存档页/营地/商店）循环播 LOBBY_BGM；战斗从 BATTLE_BGM_LIST 随机起一首、一首放完随机接下一首连播。
-// 音量走扩展自己的独立设置 rogue_bgm_volume（0~100，默认 100，选项在 src/config/index.js），
+// 音量走扩展自己的独立设置 rogue_bgm_volume（0~100，默认 100；扩展设置与存档页共用），
 // 与本体「音乐音量」完全解耦：本体那把滑条调到多低、甚至调零，都只动 ui.backgroundMusic，不动本模式的音轨。
 
-import { lib, ui } from "../../../../noname.js";
+import { lib, game, ui } from "../../../../noname.js";
 import { BATTLE_BGM_LIST, LOBBY_BGM } from "./config.js";
 
 /** 整个会话只建一个 audio 元素：存档页↔营地↔商店之间来回切不会重起一份音轨 */
@@ -31,6 +31,16 @@ export function getRogueBgmVolume() {
 	const raw = Number(lib.config?.extension_奥特之星_rogue_bgm_volume);
 	const percent = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 100;
 	return percent / 100;
+}
+
+/** 两个音量入口共用同一个扩展配置键，保存后立即更新当前音轨。 */
+export function setRogueBgmVolume(value) {
+	const raw = Number(value);
+	if (!Number.isFinite(raw)) return Math.round(getRogueBgmVolume() * 100);
+	const percent = Math.max(0, Math.min(100, Math.round(raw / 10) * 10));
+	game.saveConfig("extension_奥特之星_rogue_bgm_volume", percent);
+	refreshRogueBgmVolume();
+	return percent;
 }
 
 /** 把独立音量应用到已建出的肉鸽音轨：选项界面改动后可即时生效，不用等下一首 */

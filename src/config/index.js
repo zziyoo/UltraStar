@@ -1,7 +1,7 @@
 import { lib, game, ui, get, ai, _status } from "../../../../noname.js";
 
 import { openChangelog } from "../systems/changelog.js";
-import { refreshRogueBgmVolume } from "../rogue/bgm.js";
+import { setRogueBgmVolume } from "../rogue/bgm.js";
 import { openTierlist } from "../systems/tierlist.js";
 import { VERSION } from "../core/version.js";
 import easterEggs from "../systems/easterEgg.js";
@@ -76,8 +76,7 @@ export default {
 			100: "100%",
 		},
 		onclick(volume) {
-			game.saveConfig("extension_奥特之星_rogue_bgm_volume", parseInt(volume));
-			refreshRogueBgmVolume();
+			setRogueBgmVolume(volume);
 		},
 	},
 	copyRepoUrl: {
