@@ -90,24 +90,50 @@ export function installRogueVolumeMenus() {
 			}
 			return;
 		}
-		// 旧菜单 range 分支未创建控件；新菜单已有 input，直接补齐绑定。
+		// 旧菜单的 range 分支为空；新菜单已有原生 input，优先复用。
+		// 菜单主题普遍给 div/span 设置绝对定位，音量行必须显式使用正常文档流。
+		const label = Array.from(row.children).find(child => child.tagName === "SPAN" && child.textContent === VOLUME_LABEL);
+		if (!label) return;
 		let holder = input?.parentElement;
-		if (!input) {
+		if (!holder || holder === row) {
 			holder = document.createElement("div");
-			input = document.createElement("input");
-			input.type = "range";
-			holder.appendChild(input);
 			row.appendChild(holder);
 		}
-		Object.assign(row.style, { height: "32px", position: "relative" });
-		Object.assign(holder.style, { position: "absolute", display: "inline-flex", alignItems: "center", gap: "8px", width: "min(48%, 250px)", right: "0", top: "0", height: "100%" });
-		Object.assign(input.style, { position: "static", flex: "1 1 auto", width: "100%", minWidth: "0", height: "24px", margin: "0", accentColor: "#c99b5c", touchAction: "none" });
+		if (!input) {
+			input = document.createElement("input");
+			input.type = "range";
+		}
+		if (input.parentElement !== holder) holder.appendChild(input);
+		row.classList.add("wm-rogue-volume-config");
+		// 不改变 config 自身的 display，保留本体「更多」折叠和低性能模式的隐藏规则。
+		const applyStyles = (node, styles) => {
+			for (const [name, value] of Object.entries(styles)) {
+				node.style.setProperty(name, value, "important");
+			}
+		};
+		applyStyles(row, { height: "auto", "white-space": "normal" });
+		applyStyles(label, {
+			position: "static", display: "inline-block", width: "auto", height: "auto",
+			"white-space": "nowrap", "vertical-align": "middle", "margin-right": "12px",
+		});
+		applyStyles(holder, {
+			position: "static", display: "inline-flex", "align-items": "center", gap: "8px",
+			width: "250px", "max-width": "100%", height: "25px", "vertical-align": "middle",
+			margin: "0", padding: "0", "box-sizing": "border-box", transform: "none",
+		});
+		applyStyles(input, {
+			position: "static", display: "block", flex: "1 1 0", width: "0", "min-width": "0",
+			height: "24px", margin: "0", "accent-color": "#c99b5c", "touch-action": "none",
+		});
 		input.min = "0";
 		input.max = "100";
 		input.step = "10";
 		input.setAttribute("aria-label", VOLUME_LABEL);
 		const value = document.createElement("span");
-		Object.assign(value.style, { position: "static", flex: "0 0 44px", textAlign: "right", whiteSpace: "nowrap" });
+		applyStyles(value, {
+			position: "static", display: "block", flex: "0 0 44px", width: "44px",
+			"text-align": "right", "white-space": "nowrap", margin: "0",
+		});
 		holder.appendChild(value);
 		input._rogueVolumeText = value;
 		volumeInputs.add(input);
