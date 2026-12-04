@@ -19,7 +19,7 @@ import {
 import { cloneRun, createRun, mergeCollections, setSlot } from "./state.js";
 import { CHALLENGE_STAGE_STATE, ensureChallengeStages } from "./enemy.js";
 import { checkResult, getRoster, rawAttitude } from "./battle.js";
-import { playLobbyBgm } from "./bgm.js";
+import { createRogueVolumeConfig, installRogueVolumeMenus, playLobbyBgm } from "./bgm.js";
 import { helpers as rogueHelpers, helperTranslate as rogueHelperTranslate } from "./data/skills.js";
 import {
 	affix as abyssAffixSkills,
@@ -279,6 +279,7 @@ export function createModeConfig() {
  * 因此这里必须自带重复注册防护。
  */
 export function registerRogueMode() {
+	installRogueVolumeMenus();
 	if (lib.mode?.[MODE_ID]) {
 		return false;
 	}
@@ -288,7 +289,7 @@ export function registerRogueMode() {
 	}
 	game.addMode(MODE_ID, createModeConfig(), {
 		translate: MODE_TRANSLATE,
-		config: MODE_SETTINGS,
+		config: { ...MODE_SETTINGS, rogue_bgm_volume: createRogueVolumeConfig() },
 		extension: EXTENSION_NAME,
 	});
 	return true;

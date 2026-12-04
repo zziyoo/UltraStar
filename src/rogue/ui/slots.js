@@ -6,10 +6,9 @@
 // 网格版式会被 #window 作用域的主题样式压掉（真机试过 class 与内联两轮），
 // 浮层挂在 document.body 上、样式独立，是仓库里 src/ui/overlay.js 已验证过的做法。
 
-import { ui, get } from "../../../../../noname.js";
+import { lib, ui, get, _status } from "../../../../../noname.js";
 import { CURRENCIES, CHARACTER_PICKER_PAGE_SIZE, CHALLENGE_TOTAL_LEVELS, CURRENCY_LABEL, LIBRARY_TEXT, RUN_MODE, RUN_MODE_LABEL, SKILL_SLOTS, SLOT_COUNT, STAT_IDS } from "../config.js";
 import { stats } from "../data/stats.js";
-import { getRogueBgmVolume, setRogueBgmVolume } from "../bgm.js";
 import { bindTap } from "../../ui/overlay.js";
 import {
 	addButton,
@@ -18,6 +17,7 @@ import {
 	addLine,
 	addOverlayButton,
 	adoptScreen,
+	currentScreenNode,
 	bindOverlayTap,
 	openOverlay,
 	openScreen,
@@ -200,35 +200,6 @@ function buildSlotCard(api, index) {
 	return card;
 }
 
-/** 存档页音量入口，沿用扩展设置的 10% 档位，不属于任何单独存档。 */
-function buildVolumeControl(parent) {
-	const row = ui.create.div(".wm-rogue-volume", parent);
-	const label = document.createElement("label");
-	label.textContent = "BGM音量";
-	label.htmlFor = "wm-rogue-volume-range";
-	row.appendChild(label);
-	const slider = document.createElement("input");
-	slider.id = "wm-rogue-volume-range";
-	slider.className = "wm-rogue-volume-slider";
-	slider.type = "range";
-	slider.min = "0";
-	slider.max = "100";
-	slider.step = "10";
-	row.appendChild(slider);
-	const value = ui.create.div(".wm-rogue-volume-value", row);
-	const paint = () => {
-		const percent = Math.round(getRogueBgmVolume() * 100);
-		slider.value = String(percent);
-		value.textContent = percent + "%";
-	};
-	paint();
-	slider.onfocus = paint;
-	slider.oninput = () => {
-		const percent = setRogueBgmVolume(slider.value);
-		value.textContent = percent + "%";
-	};
-}
-
 function renderSlots(api) {
 	const wide = !get.is.phoneLayout();
 	// openOverlay 返回居中层（stage），面板靠 CSS 的 margin:auto 居中，不再用 JS 算像素边距
@@ -236,7 +207,6 @@ function renderSlots(api) {
 	const panel = ui.create.div(".wm-rogue-panel", stage);
 	const layout = sizeSlotPage(panel, wide);
 	buildTitlebar(panel, "存档记录", () => api.leaveMode());
-	buildVolumeControl(panel);
 	panel.appendChild(buildSlotTable(api, layout));
 }
 
@@ -295,8 +265,8 @@ function buildModeCard(parent, info) {
 /**
  * 新建：选角色。直接用本体的 characterDialog——它自带拼音/势力/收藏筛选条、
  * 「支持正则搜索和技能搜索」搜索框与分页，和本体选将界面一致。
- * 第二参 noclick=true：此时还没开局、没有 Player，本体的 chooseButton 用不了，
- * 所以按钮点击由我们接管。候选集合由 mode.js 按本体过滤规则给出。
+ * 保留本体原生武将按钮及技能简介（noclick=false）。当前没有 Player/选牌事件，
+ * 只替换确认选将的点击监听，长按、右键及筛选行为仍由本体负责。
  */
 export function showCharacterChoice(api, roster) {
 	if (!roster.length) {
@@ -307,19 +277,52 @@ export function showCharacterChoice(api, roster) {
 		return;
 	}
 
+	// 本体 characterDialog 会同步构建全量武将按钮。先让加载提示有机会绘制，
+	// 避免点击玩法后画面冻结在旧页面；若玩家返回，则不再构建已取消的选将页。
+	if (typeof requestAnimationFrame === "function") {
+		const loading = openScreen("选择角色");
+		addLine(loading, "正在加载武将…");
+		addButton(LIBRARY_TEXT.back, loading, () => api.cancel());
+		const screen = currentScreenNode();
+		requestAnimationFrame(() => setTimeout(() => {
+			if (currentScreenNode() === screen) openCharacterDialog(api, roster);
+		}, 0));
+		return;
+	}
+	openCharacterDialog(api, roster);
+}
+
+function openCharacterDialog(api, roster) {
 	const allowed = new Set(roster);
-	const dialog = ui.create.characterDialog(id => !allowed.has(id), true);
+	const dialog = ui.create.characterDialog(id => !allowed.has(id), false);
 	dialog.classList.add("fullwidth");
 	dialog.classList.add("fullheight");
 	adoptScreen(dialog);
 
-	const caption = addLine(dialog.content, `点击武将即完成选择（共 ${roster.length} 名可选）`);
+	const caption = addLine(dialog.content, `点击武将即完成选择，长按或右键查看技能（共 ${roster.length} 名可选）`);
 	const back = addButton(LIBRARY_TEXT.back, dialog.content, () => api.cancel());
 	// 说明与返回挪到最前面：贴在几百张武将牌后面会掉出滚动区，看不见也点不到
 	dialog.content.insertBefore(back, dialog.content.firstChild);
 	dialog.content.insertBefore(caption, dialog.content.firstChild);
 	for (const button of dialog.buttons) {
-		button.listen(() => api.pickCharacter(button.link));
+		// 本体 click.button 依赖当前游戏事件；移除它，但保留 setIntro 所绑定的长按/右键。
+		const eventName = lib.config.touchscreen ? "touchend" : "click";
+		if (ui.click?.button) button.removeEventListener(eventName, ui.click.button);
+		let inspected = false;
+		if (typeof button._longpresscallback === "function") {
+			const intro = button._longpresscallback;
+			button._longpresscallback = function (...args) {
+				inspected = true;
+				return intro.apply(this, args);
+			};
+			button.addEventListener("touchstart", () => { inspected = false; });
+		}
+		button.listen(event => {
+			if (inspected || _status.dragged || _status.longpressed || _status.touchpopping || _status.justdragged ||
+				_status.draggingtouchdialog || ui.intro || event?.button > 0) return;
+			event?.stopPropagation?.();
+			api.pickCharacter(button.link);
+		});
 	}
 	fitCharacterPage(dialog, CHARACTER_PICKER_PAGE_SIZE);
 }

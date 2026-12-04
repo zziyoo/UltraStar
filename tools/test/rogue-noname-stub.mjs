@@ -922,6 +922,7 @@ export const ui = {
 		characterDialog(...args) {
 			const filter = args.find(arg => typeof arg === "function");
 			const dialog = createDialog("hidden");
+			dialog.__noclick = args.find(arg => typeof arg === "boolean");
 			dialog.classList.add("character");
 			const searcher = ui.create.div(".searcher.caption", dialog.content);
 			searcher.__html = "支持正则搜索和技能搜索";

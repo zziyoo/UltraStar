@@ -1,5 +1,5 @@
 // 奥特之星·肉鸽 背景音乐：大厅（存档页/营地/商店）循环播 LOBBY_BGM；战斗从 BATTLE_BGM_LIST 随机起一首、一首放完随机接下一首连播。
-// 音量走扩展自己的独立设置 rogue_bgm_volume（0~100，默认 100；扩展设置与存档页共用），
+// 音量走扩展自己的独立设置 rogue_bgm_volume（0~100，默认 100；扩展设置与模式设置页共用），
 // 与本体「音乐音量」完全解耦：本体那把滑条调到多低、甚至调零，都只动 ui.backgroundMusic，不动本模式的音轨。
 
 import { lib, game, ui } from "../../../../noname.js";
@@ -40,7 +40,99 @@ export function setRogueBgmVolume(value) {
 	const percent = Math.max(0, Math.min(100, Math.round(raw / 10) * 10));
 	game.saveConfig("extension_奥特之星_rogue_bgm_volume", percent);
 	refreshRogueBgmVolume();
+	for (const input of volumeInputs) {
+		if (!input.isConnected) {
+			volumeInputs.delete(input);
+			continue;
+		}
+		paintVolumeInput(input, percent);
+	}
 	return percent;
+}
+
+const VOLUME_LABEL = "肉鸽BGM音量";
+const volumeInputs = new Set();
+let volumeMenuObserver;
+
+/** 本体的 range 配置尚无完整的事件绑定；两处菜单都使用同一项配置。 */
+export function createRogueVolumeConfig() {
+	return {
+		name: VOLUME_LABEL,
+		init: Math.round(getRogueBgmVolume() * 100),
+		range: true,
+		clear: true,
+		nopointer: true,
+		onclick() { return false; },
+	};
+}
+
+function paintVolumeInput(input, percent = Math.round(getRogueBgmVolume() * 100)) {
+	input.value = String(percent);
+	input._rogueVolumeText.textContent = percent + "%";
+}
+
+/** 兼容本体旧 DOM 菜单与新菜单：只补本扩展这一项，不替换菜单或全局 createConfig。 */
+export function installRogueVolumeMenus() {
+	if (volumeMenuObserver || typeof MutationObserver !== "function" || typeof document === "undefined") return;
+	if (!document.body) {
+		document.addEventListener("DOMContentLoaded", installRogueVolumeMenus, { once: true });
+		return;
+	}
+	function mount(row) {
+		if (!row?.classList?.contains("config")) return;
+		const name = row._link?.config?.name ?? row.querySelector("span")?.textContent;
+		if (name !== VOLUME_LABEL) return;
+		let input = row.querySelector('input[type="range"]');
+		if (input?._rogueVolumeText) {
+			if (!volumeInputs.has(input)) {
+				volumeInputs.add(input);
+				paintVolumeInput(input);
+			}
+			return;
+		}
+		// 旧菜单 range 分支未创建控件；新菜单已有 input，直接补齐绑定。
+		let holder = input?.parentElement;
+		if (!input) {
+			holder = document.createElement("div");
+			input = document.createElement("input");
+			input.type = "range";
+			holder.appendChild(input);
+			row.appendChild(holder);
+		}
+		Object.assign(row.style, { height: "32px", position: "relative" });
+		Object.assign(holder.style, { position: "absolute", display: "inline-flex", alignItems: "center", gap: "8px", width: "min(48%, 250px)", right: "0", top: "0", height: "100%" });
+		Object.assign(input.style, { position: "static", flex: "1 1 auto", width: "100%", minWidth: "0", height: "24px", margin: "0", accentColor: "#c99b5c", touchAction: "none" });
+		input.min = "0";
+		input.max = "100";
+		input.step = "10";
+		input.setAttribute("aria-label", VOLUME_LABEL);
+		const value = document.createElement("span");
+		Object.assign(value.style, { position: "static", flex: "0 0 44px", textAlign: "right", whiteSpace: "nowrap" });
+		holder.appendChild(value);
+		input._rogueVolumeText = value;
+		volumeInputs.add(input);
+		paintVolumeInput(input);
+		input.addEventListener("input", () => setRogueBgmVolume(input.value));
+		input.addEventListener("focus", () => paintVolumeInput(input));
+		for (const type of ["click", "pointerdown", "pointerup", "touchstart", "touchmove", "touchend"]) {
+			input.addEventListener(type, event => event.stopPropagation());
+		}
+	}
+	function scan(node) {
+		if (node.nodeType !== 1) return;
+		mount(node.closest(".config"));
+		for (const row of node.querySelectorAll(".config")) mount(row);
+	}
+	volumeMenuObserver = new MutationObserver(records => {
+		for (const input of volumeInputs) {
+			if (!input.isConnected) volumeInputs.delete(input);
+		}
+		for (const record of records) {
+			for (const node of record.addedNodes) scan(node);
+		}
+	});
+	volumeMenuObserver.observe(document.body, { childList: true, subtree: true });
+	scan(document.body);
 }
 
 /** 把独立音量应用到已建出的肉鸽音轨：选项界面改动后可即时生效，不用等下一首 */

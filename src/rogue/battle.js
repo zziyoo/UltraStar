@@ -54,13 +54,11 @@ export function getRoster() {
 	const source = Array.isArray(ROSTER_WHITE_LIST) && ROSTER_WHITE_LIST.length
 		? ROSTER_WHITE_LIST
 		: Object.keys(lib.character);
-	const list = [];
+	const list = new Set();
 	for (const id of source) {
-		if (isPlayerUsable(id) && !list.includes(id)) {
-			list.push(id);
-		}
+		if (!list.has(id) && isPlayerUsable(id)) list.add(id);
 	}
-	return list;
+	return [...list];
 }
 
 /**
