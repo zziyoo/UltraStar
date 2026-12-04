@@ -4234,10 +4234,10 @@ export const skills = {
 				trigger: { player: "useCardAfter" },
 				forced: true,
 				filter(event, player) {
-					return player.isIn() && (event.targets ?? []).some(target => target !== player && target.isIn() && player.canCompare(target));
+					return player.isIn() && (event.targets ?? []).some(target => target !== player && target.isIn() && player.canCompare(target, true));
 				},
 				async content(event, trigger, player) {
-					const targets = [...new Set(trigger.targets ?? [])].filter(target => target !== player && target.isIn() && player.canCompare(target));
+					const targets = [...new Set(trigger.targets ?? [])].filter(target => target !== player && target.isIn() && player.canCompare(target, true));
 					if (!targets.length) return;
 					const picked = await player.chooseTarget("日蚀：选择一名角色拼点", true,
 						(card, player, target) => get.event().targets.includes(target))
@@ -4245,9 +4245,11 @@ export const skills = {
 						.set("ai", target => -get.attitude(get.player(), target))
 						.forResult();
 					const target = picked.targets?.[0];
-					if (!picked.bool || !target?.isIn() || !player.isIn() || !player.canCompare(target)) return;
+					if (!picked.bool || !target?.isIn() || !player.isIn() || !player.canCompare(target, true)) return;
 					game.playSkillBgm("gs");
 					player.line(target);
+					await player.draw();
+					if (!player.isIn() || !target.isIn() || !player.canCompare(target)) return;
 					const result = await player.chooseToCompare(target).forResult();
 					if (!player.isIn() || !result || result.cancelled || (result.bool !== true && result.bool !== false && !result.tie)) return;
 					if (result.bool) {
