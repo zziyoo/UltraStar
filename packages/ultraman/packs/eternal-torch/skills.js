@@ -3980,7 +3980,28 @@ export const skills = {
 	},
 	rmgsrimian: {
 		locked: true,
-		group: ["rmgsrimian_use", "rmgsrimian_heart", "rmgsrimian_spade", "rmgsrimian_gain", "rmgsrimian_mark"],
+		group: ["rmgsrimian_use", "rmgsrimian_heart", "rmgsrimian_spade", "rmgsrimian_gain", "rmgsrimian_mark", "rmgsrimian_suits"],
+		mark: true,
+		marktext: "冕",
+		intro: {
+			content(storage) {
+				const suits = storage ?? [];
+				const labels = { heart: "♥红桃", diamond: "♦方块", spade: "♠黑桃", club: "♣梅花" };
+				return "本回合已使用的花色（" + suits.length + "/4）：" + (suits.length ? suits.map(suit => labels[suit]).join("、") : "无");
+			},
+			markcount(storage) {
+				return storage?.length ?? 0;
+			},
+		},
+		updateUsedSuits(player) {
+			const history = player.actionHistory?.length ? player.getHistory("useCard") : [];
+			const used = new Set(history.map(evt => get.suit(evt.card)));
+			const suits = ["heart", "diamond", "spade", "club"].filter(suit => used.has(suit));
+			const previous = player.storage.rmgsrimian;
+			if (Array.isArray(previous) && previous.length === suits.length && previous.every((suit, index) => suit === suits[index]) && player.marks?.rmgsrimian) return;
+			player.storage.rmgsrimian = suits;
+			player.markSkill("rmgsrimian", true);
+		},
 		markTags: [
 			"rmgsrimian_mark_red",
 			"rmgsrimian_mark_black",
@@ -4044,12 +4065,16 @@ export const skills = {
 		},
 		init(player) {
 			lib.skill.rmgsrimian.refreshMarks(player);
+			lib.skill.rmgsrimian.updateUsedSuits(player);
 		},
 		init2(player) {
 			lib.skill.rmgsrimian.refreshMarks(player);
+			lib.skill.rmgsrimian.updateUsedSuits(player);
 		},
 		onremove(player) {
 			lib.skill.rmgsrimian.clearMarks(player);
+			delete player.storage.rmgsrimian;
+			player.unmarkSkill?.("rmgsrimian");
 		},
 		mod: {
 			targetInRange(card) {
@@ -4060,6 +4085,15 @@ export const skills = {
 			},
 		},
 		subSkill: {
+			suits: {
+				trigger: { player: ["useCard1", "useCardAfter"], global: ["roundStart", "phaseBeforeStart", "phaseBegin"] },
+				forced: true,
+				silent: true,
+				popup: false,
+				async content(event, trigger, player) {
+					lib.skill.rmgsrimian.updateUsedSuits(player);
+				},
+			},
 			mark: {
 				trigger: { player: ["gainAfter", "loseAfter", "changeSkillsAfter", "phaseBegin"], global: "gameDrawEnd" },
 				forced: true,
