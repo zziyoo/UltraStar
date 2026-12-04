@@ -424,7 +424,11 @@ function makePlayer(name, hp = 4) {
 		chooseCardButton() {
 			const event = game.createEvent("chooseCardButton");
 			event.player = player;
-			event.__run = async () => {};
+			// 本体 chooseCardButton 转入 chooseButton 时默认启用 complexSelect。
+			event.complexSelect = true;
+			event.__run = async () => {
+				check("炽灼分牌允许原生全选", event.allowChooseAll === true && event.complexSelect === false, `allowChooseAll=${event.allowChooseAll}, complexSelect=${event.complexSelect}`);
+			};
 			const pick = decisions.cards.shift();
 			event.result = pick ? { bool: true, links: pick } : { bool: false, links: [] };
 			return event;

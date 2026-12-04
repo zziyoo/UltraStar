@@ -396,6 +396,7 @@ export const skills = {
 					const picked = await source
 						.chooseCardButton("炽灼：选择要分配的牌", true, pool, [1, pool.length])
 						.set("allowChooseAll", true)
+						.set("complexSelect", false)
 						.set("ai", button => get.value(button.link, source))
 						.forResult();
 					if (!picked.bool || !picked.links?.length) return;
