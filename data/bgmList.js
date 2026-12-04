@@ -29,4 +29,5 @@ export default {
 	gy: ["dadi.mp3"],
 	igniz: ["igniz.mp3"],
 	gs: ["gs.mp3"],
+	mbys: ["mbys.mp3"],
 };
