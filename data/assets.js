@@ -137,6 +137,7 @@ export default [
 	"assets/audio/jiansuo2.mp3",
 	"assets/events/lost_database.png",
 	"assets/events/lost_robot.png",
+	"assets/audio/mbys.mp3",
 	"assets/events/memory_corridor.png",
 	"assets/events/interstellar_exchange.png",
 	"assets/events/extreme_training.png",
