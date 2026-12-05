@@ -773,4 +773,209 @@ export const skills = {
 			},
 		},
 	},
+
+	wxmbyschongji: {
+		enable: "phaseUse",
+		usable: 2,
+		filter(event, player) {
+			return player.hasUseTarget({ name: "sha", isCard: true, storage: { wxmbyschongji: true } }, false, false);
+		},
+		async content(event, trigger, player) {
+			const card = new lib.element.VCard({ name: "sha", isCard: true, storage: { wxmbyschongji: true } });
+			const canDiscard = player.countCards("he", card => lib.filter.cardDiscardable(card, player, "wxmbyschongji")) >= 2;
+			let paid = false;
+			if (canDiscard) {
+				const result = await player.chooseToDiscard("he", 2, "冲击：弃置两张牌，或取消并失去1点体力")
+					.set("ai", card => {
+						const player = get.player();
+						return (player.hp <= 2 ? 9 : 5) - get.value(card);
+					})
+					.forResult();
+				paid = !!result?.bool;
+			}
+			if (!paid) await player.loseHp();
+			if (!player.isIn() || !player.hasUseTarget(card, false, false)) return;
+			await player.chooseUseTarget({ card, forced: true, addCount: false, nodistance: true })
+				.set("oncard", () => game.playSkillBgm("mbys"));
+		},
+		mod: {
+			cardUsable(card) {
+				if (card.storage?.wxmbyschongji) return Infinity;
+			},
+			targetInRange(card) {
+				if (card.storage?.wxmbyschongji) return true;
+			},
+		},
+		ai: {
+			order: 5,
+			result: {
+				player(player) {
+					if (player.hp <= 1 && player.countCards("he", card => lib.filter.cardDiscardable(card, player, "wxmbyschongji")) < 2) return 0;
+					const card = { name: "sha", isCard: true, storage: { wxmbyschongji: true } };
+					return game.hasPlayer(target => player.canUse(card, target, false, false) && get.effect(target, card, player, player) > 0) ? 1 : 0;
+				},
+			},
+			unequip: true,
+			skillTagFilter(player, tag, arg) {
+				return tag === "unequip" && !!arg?.card?.storage?.wxmbyschongji;
+			},
+		},
+	},
+	wxmbysranhui: {
+		init() {
+			game.addGlobalSkill("wxmbysranhui_tag");
+		},
+		trigger: { player: "useCardToPlayered" },
+		direct: true,
+		tagPrefix: "wxmbysranhui_tag_",
+		tagFor(player) {
+			return this.tagPrefix + player.playerid;
+		},
+		getTags(card) {
+			return (card.gaintag || []).filter(tag => tag.startsWith(this.tagPrefix));
+		},
+		getSource(tag) {
+			const id = tag.slice(this.tagPrefix.length);
+			return [...(game.players || []), ...(game.dead || [])].find(current => String(current.playerid) === id);
+		},
+		async markCard(player, target) {
+			const result = await player.choosePlayerCard({
+				prompt: "燃毁：将" + get.translation(target) + "的一张手牌标记为燃毁牌",
+				target,
+				position: "h",
+				forced: true,
+				ai: button => 1 + Math.random(),
+			}).forResult();
+			const card = result?.links?.[0];
+			if (!result?.bool || !card || !target.getCards("h").includes(card)) return false;
+			const tag = this.tagFor(player);
+			for (const old of this.getTags(card)) {
+				if (old !== tag) target.removeGaintag(old, [card]);
+			}
+			if (!card.hasGaintag(tag)) {
+				if (!lib.translate[tag]) game.addTempTag(tag, "燃毁·" + get.translation(player));
+				target.addGaintag([card], tag);
+			}
+			return true;
+		},
+		getUseMarks(event, player) {
+			const marks = new Map();
+			const cards = event.cards || [];
+			for (const loss of player.getHistory("lose", evt => evt.getParent() === event || evt.relatedEvent === event)) {
+				for (const card of loss.hs || []) {
+					if (!cards.includes(card)) continue;
+					for (const tag of loss.gaintag_map?.[card.cardid] || []) {
+						if (tag.startsWith(this.tagPrefix) && tag !== this.tagFor(player)) marks.set(card, tag);
+					}
+				}
+			}
+			return [...marks.entries()];
+		},
+		getDiscarded(event, source) {
+			if (event.type !== "discard" || event.getlx === false) return [];
+			const tag = this.tagFor(source);
+			const cards = new Set();
+			for (const holder of [...(game.players || []), ...(game.dead || [])]) {
+				const loss = event.getl?.(holder);
+				for (const card of loss?.hs || []) {
+					if (loss.gaintag_map?.[card.cardid]?.includes(tag) && get.position(card, true) === "d") cards.add(card);
+				}
+			}
+			return [...cards];
+		},
+		filter(event, player) {
+			return event.isFirstTarget && get.tag(event.card, "damage") && event.targets.some(target => target !== player && target.isIn() && target.countCards("h"));
+		},
+		async content(event, trigger, player) {
+			const eligible = trigger.targets.filter(target => target !== player && target.isIn() && target.countCards("h"));
+			const selected = await player.chooseTarget([1, eligible.length], "燃毁：选择任意名有手牌的目标角色", (card, player, target) => get.event().eligible.includes(target))
+				.set("eligible", eligible)
+				.set("ai", target => -get.attitude(get.player(), target))
+				.forResult();
+			if (!selected?.bool || !selected.targets?.length) return;
+			const use = trigger.getParent("useCard", true);
+			if (!use) return;
+			player.logSkill("wxmbysranhui", selected.targets);
+			const marked = [];
+			for (const target of selected.targets) {
+				if (target.isIn() && target.countCards("h") && await lib.skill.wxmbysranhui.markCard(player, target)) marked.push(target);
+			}
+			if (!marked.length || !player.isIn()) return;
+			const choices = ["弃置其一张手牌", "其受到此牌伤害后弃置两张牌", "此牌对其造成的伤害+1"];
+			const result = await player.chooseControl(choices)
+				.set("prompt", "燃毁：为已标记燃毁牌的目标选择一项")
+				.set("ai", () => get.event().controls[2])
+				.forResult();
+			if (result.control === choices[0]) {
+				for (const target of marked) {
+					if (target.isIn() && target.countDiscardableCards(player, "h")) await player.discardPlayerCard(target, "h", true);
+				}
+			} else if (choices.includes(result.control)) {
+				use.wxmbysranhui ??= {};
+				for (const target of marked) use.wxmbysranhui[target.playerid] = result.control === choices[1] ? 2 : 3;
+			}
+		},
+		group: ["wxmbysranhui_damage", "wxmbysranhui_after"],
+		subSkill: {
+			damage: {
+				charlotte: true,
+				trigger: { source: "damageBegin1" },
+				forced: true,
+				popup: false,
+				filter(event, player) {
+					const use = event.getParent("useCard", true);
+					return use?.player === player && use.card === event.card && event.notLink() && use.wxmbysranhui?.[event.player.playerid] === 3;
+				},
+				content(event, trigger, player) {
+					trigger.num++;
+				},
+			},
+			after: {
+				charlotte: true,
+				trigger: { source: "damageAfter" },
+				forced: true,
+				popup: false,
+				filter(event, player) {
+					const use = event.getParent("useCard", true);
+					return use?.player === player && use.card === event.card && event.notLink() && event.num > 0 && !event.unreal && event.player.isIn() && use.wxmbysranhui?.[event.player.playerid] === 2;
+				},
+				async content(event, trigger, player) {
+					const target = trigger.player;
+					const count = Math.min(2, target.countCards("he", card => lib.filter.cardDiscardable(card, target, "wxmbysranhui")));
+					if (count) await target.chooseToDiscard("he", count, true);
+				},
+			},
+			tag: {
+				charlotte: true,
+				forced: true,
+				silent: true,
+				popup: false,
+				trigger: { player: "useCard", global: ["loseAfter", "loseAsyncAfter"] },
+				filter(event, player) {
+					const skill = lib.skill.wxmbysranhui;
+					if (event.name === "useCard") return skill.getUseMarks(event, player).length > 0;
+					return player.isIn() && skill.getDiscarded(event, player).length > 0;
+				},
+				async content(event, trigger, player) {
+					const skill = lib.skill.wxmbysranhui;
+					if (trigger.name === "useCard") {
+						for (const [card, tag] of skill.getUseMarks(trigger, player)) {
+							if (!player.isIn()) break;
+							const source = skill.getSource(tag);
+							const result = await player.chooseToDiscard("he", 1, "燃毁牌：弃置一张牌，否则受到1点火焰伤害")
+								.set("ai", card => 8 - get.value(card))
+								.forResult();
+							if (!result?.bool && player.isIn()) {
+								if (source?.isIn()) await player.damage(1, "fire", source, "nocard");
+								else await player.damage(1, "fire", "nosource", "nocard");
+							}
+						}
+					} else {
+						const cards = skill.getDiscarded(trigger, player);
+						if (cards.length && player.isIn()) await player.gain(cards, "gain2");
+					}
+				},
+			},
+		},
+	},
 };
