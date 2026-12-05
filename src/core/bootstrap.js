@@ -172,17 +172,19 @@ export function precontent() {
 			lib.namePrefix.set("凤凰", { color: "#FF8A45" });
 			lib.namePrefix.set("无限", { color: "#E8F0F8" });
 
-			// 原生暗置牌按钮只绘制牌背，不复制 gaintag；仅补充燃毁提示，不显示牌面。
+			if (!document.getElementById("wm-ranhui-back-style")) {
+				const style = document.createElement("style");
+				style.id = "wm-ranhui-back-style";
+				style.textContent = '.card.blank[data-wm-ranhui-back]::after { content: "燃毁"; position: absolute; left: 5px; bottom: 5px; z-index: 5; display: block; color: #fff; font-size: 14px; line-height: 1.2; text-shadow: 0 0 2px #ff7800, 0 0 3px #ff7800, 0 0 1px #000; pointer-events: none; }';
+				document.head.appendChild(style);
+			}
 			const blankPreset = ui.create.buttonPresets?.blank;
 			if (typeof blankPreset === "function" && !blankPreset._wmRanhuiTag) {
 				const wrappedBlank = function (item, ...args) {
 					const button = blankPreset.call(this, item, ...args);
-					if (!button?.classList?.contains("blank") || !item?.gaintag?.some(tag => tag.startsWith("wxmbysranhui_tag_"))) return button;
-					if (!button.querySelector(".wm-ranhui-back-tag")) {
-						const label = ui.create.div(".gaintag.wm-ranhui-back-tag", button);
-						label.textContent = "燃毁";
-						label.style.setProperty("display", "block", "important");
-						label.style.pointerEvents = "none";
+					if (button?.classList?.contains("blank")) {
+						if (item?.gaintag?.some(tag => tag.startsWith("wxmbysranhui_tag_"))) button.dataset.wmRanhuiBack = "";
+						else delete button.dataset.wmRanhuiBack;
 					}
 					return button;
 				};
