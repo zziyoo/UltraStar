@@ -19,7 +19,7 @@ export const skillTranslate = {
 	wxmbyschongji_info: "出牌阶段限两次，你可以弃置两张牌或失去1点体力，视为使用一张无视防具、无距离和次数限制且不计入次数的【杀】。",
 	wxmbysranhui: "燃毁",
 	wxmbysranhui_tag: "燃毁",
-	wxmbysranhui_info: `当你使用伤害牌指定其他角色为目标后，你可以将任意名目标的一张手牌标记为${get.poptip({
+	wxmbysranhui_info: `当你使用伤害牌指定其他角色为目标后，你可以选择任意名其他目标角色，将其中有手牌的角色各一张手牌标记为${get.poptip({
 		id: "wxmbysranhui_ranhui",
 		name: "燃毁牌",
 		info: "其他角色使用你标记的燃毁牌时需弃置一张牌，否则受到你造成的1点火焰伤害；此牌被弃置时，你获得之。燃毁牌离开手牌区后失去标记。",
