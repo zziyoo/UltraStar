@@ -22,6 +22,18 @@ const sameCamp = (a, b) => {
 	return typeof a.isFriendOf === "function" && a.isFriendOf(b);
 };
 
+// 胜利彩蛋只认真正的阵营队友，不把独立身份或相同武将势力当成队友。
+const isMebiusTeammate = (a, b) => {
+	if (a === b) return false;
+	const mode = get.mode();
+	if (mode === "identity") {
+		if (["nei", "commoner", "rYe", "bYe"].includes(a.identity) || ["nei", "commoner", "rYe", "bYe"].includes(b.identity)) return false;
+		return sameCamp(a, b);
+	}
+	if (mode === "doudizhu") return a.identity === "fan" && b.identity === "fan";
+	return sameCamp(a, b);
+};
+
 const weaponRepair = (callText, sameText, weapon) =>
 	async function (players) {
 		const petitioner = players[0];
@@ -50,6 +62,7 @@ const triggerTypeName = {
 	recover: "回复",
 	skill: "技能",
 	phase: "阶段",
+	gameOver: "结算",
 };
 
 // ===== 简洁彩蛋 =====
@@ -189,6 +202,27 @@ eggs.phase = [
 // ===== 彩蛋图鉴数据 =====
 eggs.catalog = {
 	"奥特曼": [
+		{
+			id: "ultraman_mebius_protection",
+			category: "奥特曼",
+			title: "你都保护了些什么",
+			characters: ["梦比优斯"],
+			triggerType: "gameOver",
+			triggerDescription: "梦比优斯所属阵营获胜，且至少一名真正的队友死亡时，所有队友同时说出这句台词。",
+			hint: "相原龙警告",
+			content: ["你都保护了些什么"],
+		},
+		{
+			id: "ultraman_mebius_leo_wrestle",
+			category: "奥特曼",
+			title: "头铁",
+			characters: ["雷欧", "梦比优斯"],
+			skills: ["leofeiti"],
+			triggerType: "skill",
+			triggerDescription: "雷欧对梦比优斯发动飞踢时，梦比优斯可选择角力，取消此【杀】对其的效果。双方同时选择并弃置任意张手牌或装备牌，计入本次飞踢已弃置的牌；弃牌较少的一方受到另一方造成的差值点伤害。",
+			hint: "当你觉得自己很蠢的时候，不妨想想小梦硬接雷欧飞踢",
+			content: ["角力"],
+		},
 		{
 			id: "ultraman_zoffy_king",
 			category: "奥特曼",
@@ -412,6 +446,38 @@ eggs.init = function () {
 		const names = lib.characterReplace?.[name] || [name];
 		return names.includes(player.name) || names.includes(player.name1) || names.includes(player.name2);
 	};
+	lib.onover.push(result => {
+		if (!lib.config.extension_奥特之星_easterEgg_enabled || _status.wmMebiusProtectionChecked) return;
+		_status.wmMebiusProtectionChecked = true;
+		if (typeof result !== "boolean") return;
+		const alive = game.players || [];
+		const dead = game.dead || [];
+		const players = [...new Set([...alive, ...dead])];
+		const local = game.me?._trueMe || game.me;
+		const speakers = new Set();
+		for (const mebius of players.filter(current => eggMatchPlayer(current, "梦比优斯"))) {
+			const teammates = players.filter(current => isMebiusTeammate(mebius, current));
+			if (!teammates.some(current => dead.includes(current))) continue;
+			// 优先使用本体结算，不能仅凭本地玩家获胜推断其他阵营获胜。
+			let won;
+			if (local === mebius || (local && isMebiusTeammate(mebius, local))) {
+				won = result;
+			} else if (typeof game.checkOnlineResult === "function") {
+				try {
+					won = game.checkOnlineResult(mebius);
+				} catch {
+					continue;
+				}
+			}
+			if (won !== true) continue;
+			for (const teammate of teammates) speakers.add(teammate);
+		}
+		if (speakers.size) {
+			for (const teammate of speakers) teammate.chat("你都保护了些什么");
+			eggs.markDiscovered("ultraman_mebius_protection");
+			eggs.markEggCharacter("ultraman_mebius_protection", "梦比优斯");
+		}
+	});
 	const origUseCard = lib.element.Player.prototype.useCard;
 	lib.element.Player.prototype.useCard = function (...args) {
 		const event = origUseCard.apply(this, args);
