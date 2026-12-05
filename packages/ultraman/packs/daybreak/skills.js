@@ -845,11 +845,22 @@ export const skills = {
 			if (!lib.translate[tag]) game.addTempTag(tag, "燃毁·" + get.translation(player));
 			target.addGaintag([card], tag);
 		},
+		canMark(target) {
+			return target.isIn() && target.countCards("h", card => !this.getTags(card).length) > 0;
+		},
+		canDiscard(player, target) {
+			return target.isIn() && target.countDiscardableCards(player, "he") > 0;
+		},
 		getChoices(player, targets) {
 			const used = player.storage.wxmbysranhui_used || [];
-			const choices = ["其受伤后弃牌", "伤害+1"];
-			if (targets.some(target => target.isIn() && target.countCards("h", card => !this.getTags(card).length))) choices.push("标记燃毁牌");
+			const choices = [];
+			if (targets.some(target => this.canDiscard(player, target))) choices.push("其受伤后弃牌");
+			if (targets.some(target => target.isIn())) choices.push("伤害+1");
+			if (targets.some(target => this.canMark(target))) choices.push("标记燃毁牌");
 			return choices.filter(choice => !used.includes(choice));
+		},
+		getEligibleTargets(event, player) {
+			return event.targets.filter(target => target !== player && target.isIn() && (this.canMark(target) || this.canDiscard(player, target) || this.getChoices(player, [target]).length > 0));
 		},
 		getUseMarks(event, player) {
 			const marks = new Map();
@@ -877,11 +888,11 @@ export const skills = {
 			return [...cards];
 		},
 		filter(event, player) {
-			return event.isFirstTarget && get.tag(event.card, "damage") && event.targets.some(target => target !== player && target.isIn());
+			return event.isFirstTarget && get.tag(event.card, "damage") && lib.skill.wxmbysranhui.getEligibleTargets(event, player).length > 0;
 		},
 		async content(event, trigger, player) {
 			const skill = lib.skill.wxmbysranhui;
-			const eligible = trigger.targets.filter(target => target !== player && target.isIn());
+			const eligible = skill.getEligibleTargets(trigger, player);
 			if (!eligible.length) return;
 			const selected = await player.chooseTarget([1, eligible.length], "燃毁：选择任意名目标角色", (card, player, target) => get.event().eligible.includes(target))
 				.set("eligible", eligible)
