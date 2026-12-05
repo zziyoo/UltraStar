@@ -285,7 +285,6 @@ export const skills = {
 					const damage = get.tag(card, "damage");
 					if (!damage || (get.name(card) === "sha" && get.color(card) === "red")) return;
 					if (get.attitude(player, target) > 0 || player.hasSkillTag("jueqing", false, target)) return;
-					// 伤害标签和增伤标签仅用于估算，不改变实际伤害结算。
 					let expectedDamage = Math.max(1, Number(damage) || 1);
 					if (player.hasSkillTag("damageBonus", true, { card, target })) {
 						expectedDamage += Math.max(1, get.name(card) === "sha" ? player.getStorage("jiu", 0) : 0);
