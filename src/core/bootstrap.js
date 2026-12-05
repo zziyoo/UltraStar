@@ -170,7 +170,7 @@ export function precontent() {
 			lib.namePrefix.set("宇宙日冕", { color: "#A276E8" });
 			lib.namePrefix.set("未来", { color: "#27E6D2" });
 			lib.namePrefix.set("凤凰", { color: "#FF8A45" });
-			lib.namePrefix.set("无限", { color: "#45BFFF" });
+			lib.namePrefix.set("无限", { color: "#86E34C" });
 
 			registerAllEquipment();
 
