@@ -175,7 +175,32 @@ export function precontent() {
 			if (!document.getElementById("wm-ranhui-back-style")) {
 				const style = document.createElement("style");
 				style.id = "wm-ranhui-back-style";
-				style.textContent = '.card.blank[data-wm-ranhui-back]::after { content: "燃毁"; position: absolute; left: 5px; bottom: 5px; z-index: 5; display: block; color: #fff; font-size: 14px; line-height: 1.2; text-shadow: 0 0 2px #ff7800, 0 0 3px #ff7800, 0 0 1px #000; pointer-events: none; }';
+				style.textContent = `
+					.card.button.blank[data-wm-ranhui-back]::after {
+						content: "燃毁";
+						position: absolute;
+						inset: 0;
+						width: 100%;
+						height: 100%;
+						box-sizing: border-box;
+						margin: 0;
+						padding: 0 5px 5px;
+						z-index: 5;
+						display: flex !important;
+						align-items: flex-end;
+						justify-content: flex-start;
+						opacity: 1 !important;
+						color: #fff;
+						font-size: 14px;
+						line-height: 1.2;
+						text-shadow: 0 0 2px #ff7800, 0 0 3px #ff7800, 0 0 1px #000;
+						pointer-events: none;
+					}
+					.card.button.blank[data-wm-ranhui-back]:not(.selected)::after,
+					:root:has(#arena.decadeUI) .card.button.blank[data-wm-ranhui-back]::after {
+						box-shadow: none;
+					}
+				`;
 				document.head.appendChild(style);
 			}
 			const blankPreset = ui.create.buttonPresets?.blank;
