@@ -172,6 +172,24 @@ export function precontent() {
 			lib.namePrefix.set("凤凰", { color: "#FF8A45" });
 			lib.namePrefix.set("无限", { color: "#E8F0F8" });
 
+			// 原生暗置牌按钮只绘制牌背，不复制 gaintag；仅补充燃毁提示，不显示牌面。
+			const blankPreset = ui.create.buttonPresets?.blank;
+			if (typeof blankPreset === "function" && !blankPreset._wmRanhuiTag) {
+				const wrappedBlank = function (item, ...args) {
+					const button = blankPreset.call(this, item, ...args);
+					if (!button?.classList?.contains("blank") || !item?.gaintag?.some(tag => tag.startsWith("wxmbysranhui_tag_"))) return button;
+					if (!button.querySelector(".wm-ranhui-back-tag")) {
+						const label = ui.create.div(".gaintag.wm-ranhui-back-tag", button);
+						label.textContent = "燃毁";
+						label.style.setProperty("display", "block", "important");
+						label.style.pointerEvents = "none";
+					}
+					return button;
+				};
+				wrappedBlank._wmRanhuiTag = true;
+				ui.create.buttonPresets.blank = wrappedBlank;
+			}
+
 			registerAllEquipment();
 
 			// 肉鸽模式注册失败不应连带影响角色包与其余扩展功能，故单独兜住
