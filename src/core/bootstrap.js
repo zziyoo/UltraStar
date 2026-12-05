@@ -196,9 +196,32 @@ export function precontent() {
 						text-shadow: 0 0 2px #ff7800, 0 0 3px #ff7800, 0 0 1px #000;
 						pointer-events: none;
 					}
-					.card.button.blank[data-wm-ranhui-back]:not(.selected)::after,
-					:root:has(#arena.decadeUI) .card.button.blank[data-wm-ranhui-back]::after {
+					.card.button.blank[data-wm-ranhui-back]:not(.selected)::after {
 						box-shadow: none;
+					}
+					:root:has(#arena.decadeUI) .card.button.blank[data-wm-ranhui-back]::after {
+						inset: calc(50% - 16px) 4px auto;
+						width: auto;
+						height: auto;
+						box-sizing: content-box;
+						padding: 0;
+						z-index: 2;
+						display: block !important;
+						font-size: 20px;
+						font-family: yuanli;
+						line-height: 24px;
+						color: #fffff0;
+						text-align: center;
+						text-shadow: none;
+						white-space: normal;
+						background-image: url("${lib.assetURL}extension/十周年UI/image/ui/card-base/cardBaseMap.png") !important;
+						background-size: cover;
+						border: 1px solid black;
+						border-radius: 2px;
+						box-shadow: none;
+					}
+					:root:has(#arena.decadeUI) .card.button.blank[data-wm-ranhui-back][data-low="1"]::after {
+						top: calc(70% - 16px);
 					}
 				`;
 				document.head.appendChild(style);
