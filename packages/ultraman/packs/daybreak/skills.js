@@ -739,12 +739,17 @@ export const skills = {
 						game.playSkillBgm("gs");
 						const source = lib.skill.wlgswl.getDiscardSource(trigger, card);
 						if (source?.isIn()) {
-							const result = await player.chooseControl("获得此牌", "令来源摸一张牌")
+							const gainControl = `获得【${get.translation(card.name)}】`;
+							const drawControl = `令${get.translation(source)}摸一张牌`;
+							const result = await player.chooseControl(gainControl, drawControl)
 								.set("prompt", "未来：" + get.translation(card) + "（来源：" + get.translation(source) + "）")
 								.set("source", source)
-								.set("ai", () => get.attitude(get.player(), get.event().source) > 0 && get.event().source !== get.player() ? "令来源摸一张牌" : "获得此牌")
+								.set("ai", () => {
+									const evt = get.event();
+									return evt.controls[get.attitude(get.player(), evt.source) > 0 && evt.source !== get.player() ? 1 : 0];
+								})
 								.forResult();
-							if (result.control === "令来源摸一张牌") {
+							if (result.control === drawControl) {
 								if (source.isIn()) await source.draw();
 								continue;
 							}
