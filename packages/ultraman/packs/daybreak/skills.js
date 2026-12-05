@@ -845,9 +845,11 @@ export const skills = {
 			if (!lib.translate[tag]) game.addTempTag(tag, "燃毁·" + get.translation(player));
 			target.addGaintag([card], tag);
 		},
-		getChoices(player) {
+		getChoices(player, targets) {
 			const used = player.storage.wxmbysranhui_used || [];
-			return ["其受伤后弃牌", "伤害+1"].filter(choice => !used.includes(choice));
+			const choices = ["其受伤后弃牌", "伤害+1"];
+			if (targets.some(target => target.isIn() && target.countCards("h", card => !this.getTags(card).length))) choices.push("标记燃毁牌");
+			return choices.filter(choice => !used.includes(choice));
 		},
 		getUseMarks(event, player) {
 			const marks = new Map();
@@ -875,46 +877,47 @@ export const skills = {
 			return [...cards];
 		},
 		filter(event, player) {
-			return event.isFirstTarget && get.tag(event.card, "damage") && lib.skill.wxmbysranhui.getChoices(player).length > (player._wxmbysranhuiPending || 0) && event.targets.some(target => target !== player && target.isIn());
+			return event.isFirstTarget && get.tag(event.card, "damage") && event.targets.some(target => target !== player && target.isIn());
 		},
 		async content(event, trigger, player) {
 			const skill = lib.skill.wxmbysranhui;
 			const eligible = trigger.targets.filter(target => target !== player && target.isIn());
-			if (!eligible.length || skill.getChoices(player).length <= (player._wxmbysranhuiPending || 0)) return;
+			if (!eligible.length) return;
 			const selected = await player.chooseTarget([1, eligible.length], "燃毁：选择任意名目标角色", (card, player, target) => get.event().eligible.includes(target))
 				.set("eligible", eligible)
 				.set("ai", target => -get.attitude(get.player(), target))
 				.forResult();
 			if (!selected?.bool || !selected.targets?.length || !player.isIn()) return;
 			const use = trigger.getParent("useCard", true);
-			if (!use || skill.getChoices(player).length <= (player._wxmbysranhuiPending || 0)) return;
+			if (!use) return;
 			const affected = selected.targets.filter(target => eligible.includes(target) && target.isIn());
 			if (!affected.length) return;
-			player._wxmbysranhuiPending = (player._wxmbysranhuiPending || 0) + 1;
-			try {
-				player.logSkill("wxmbysranhui", affected);
+			player.logSkill("wxmbysranhui", affected);
+			for (const target of affected) {
+				if (target.isIn()) skill.markCard(player, target);
+			}
+			for (const target of affected) {
+				if (player.isIn() && target.isIn() && target.countDiscardableCards(player, "he")) await player.discardPlayerCard(target, "he", true);
+			}
+			if (!player.isIn() || !affected.some(target => target.isIn())) return;
+			const choices = skill.getChoices(player, affected);
+			if (!choices.length) return;
+			const result = await player.chooseControl([...choices, "cancel2"])
+				.set("prompt", "燃毁：你可以为选中的目标选择一项")
+				.set("ai", () => get.event().controls.includes("伤害+1") ? "伤害+1" : get.event().controls[0])
+				.forResult();
+			if (!choices.includes(result?.control) || !skill.getChoices(player, affected).includes(result.control)) return;
+			player.addTempSkill("wxmbysranhui_used", { global: "phaseAfter" });
+			(player.storage.wxmbysranhui_used ??= []).push(result.control);
+			if (result.control === "标记燃毁牌") {
 				for (const target of affected) {
 					if (target.isIn()) skill.markCard(player, target);
 				}
-				for (const target of affected) {
-					if (player.isIn() && target.isIn() && target.countDiscardableCards(player, "he")) await player.discardPlayerCard(target, "he", true);
-				}
-				if (!player.isIn()) return;
-				const choices = skill.getChoices(player);
-				if (!choices.length) return;
-				const result = await player.chooseControl([...choices, "cancel2"])
-					.set("prompt", "燃毁：你可以为选中的目标选择一项")
-					.set("ai", () => get.event().controls.includes("伤害+1") ? "伤害+1" : get.event().controls[0])
-					.forResult();
-				if (!choices.includes(result?.control) || !skill.getChoices(player).includes(result.control)) return;
-				player.addTempSkill("wxmbysranhui_used", { global: "phaseAfter" });
-				(player.storage.wxmbysranhui_used ??= []).push(result.control);
+			} else {
 				use.wxmbysranhui ??= {};
 				for (const target of affected) {
 					if (target.isIn()) use.wxmbysranhui[target.playerid] = result.control === "其受伤后弃牌" ? 1 : 2;
 				}
-			} finally {
-				if (--player._wxmbysranhuiPending <= 0) delete player._wxmbysranhuiPending;
 			}
 		},
 		group: ["wxmbysranhui_damage", "wxmbysranhui_after"],
