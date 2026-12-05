@@ -2408,7 +2408,6 @@ export const skills = {
 			return player.getCards("he", card => lib.filter.cardDiscardable(card, player, "leofeiti"));
 		},
 		aiLimit(target) {
-			// 即使目标没有牌，也可以弃一张牌发动伤害强化；额外弃牌不能提高收益。
 			return Math.max(1, lib.skill.leofeiti.discardableCards(target).length);
 		},
 		check(card) {
@@ -3264,9 +3263,11 @@ export const skills = {
 		},
 		subSkill: {
 			compare: {
-				trigger: { player: "compare", target: "compare" },
+				trigger: { player: ["compare", "compareFixing"], target: ["compare", "compareFixing"] },
 				direct: true,
-				filter(event, player) {
+				filter(event, player, name) {
+					const ownCompare = event.name === "chooseToCompare" && event.player === player && event.getParent()?.name === "gychongquan";
+					if (ownCompare ? name !== "compareFixing" : name !== "compare") return false;
 					const key = event.player === player ? "num1" : event.target === player ? "num2" : null;
 					if (!key) return false;
 					const card = key === "num1" ? event.card1 : event.card2;
@@ -3291,11 +3292,12 @@ export const skills = {
 						.set("needed", Number.isFinite(other) ? Math.min(13, other + 1) - trigger[key] : Math.min(13, trigger[key] + 2) - trigger[key])
 						.set("ai", card => ui.selected.cards.length < get.event().needed ? 8 - get.value(card) : 0)
 						.forResult();
-					if (!result.bool || !result.cards?.length) return;
+					if (!result?.bool || !result.cards?.length) return;
 					const num = Math.min(result.cards.length, Math.max(0, 13 - trigger[key]));
 					if (!num) return;
 					player.logSkill("gychongquan");
 					trigger[key] += num;
+					if (event.triggername === "compareFixing" && typeof trigger.result?.[key] === "number") trigger.result[key] = trigger[key];
 					game.log(player, "的拼点牌点数+" + num);
 				},
 			},
