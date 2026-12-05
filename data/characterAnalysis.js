@@ -62,6 +62,7 @@ export const characterAnalysis = {
 	日蚀高斯: { output: "A", defense: "C", operation: "B", control: "B", support: "B", development: "C" },
 	未来高斯: { output: "B", defense: "B", operation: "A", control: "A", support: "B", development: "C" },
 	梦比优斯: { output: "B", defense: "B", operation: "B", control: "C", support: "B", development: "B" },
+	无限梦比优斯: { output: "S", defense: "C", operation: "C", control: "A", support: "C", development: "C" },
 };
 
 // 评级 → 分数映射（全局唯一评分来源：排行榜与角色分析面板共用，勿在别处重写）
