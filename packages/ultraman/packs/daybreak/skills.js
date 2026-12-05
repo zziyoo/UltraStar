@@ -902,8 +902,8 @@ export const skills = {
 				if (!player.isIn()) return;
 				const choices = skill.getChoices(player);
 				if (!choices.length) return;
-				const result = await player.chooseControl(choices)
-					.set("prompt", "燃毁：为选中的目标选择一项")
+				const result = await player.chooseControl([...choices, "cancel2"])
+					.set("prompt", "燃毁：你可以为选中的目标选择一项")
 					.set("ai", () => get.event().controls.includes("伤害+1") ? "伤害+1" : get.event().controls[0])
 					.forResult();
 				if (!choices.includes(result?.control) || !skill.getChoices(player).includes(result.control)) return;
