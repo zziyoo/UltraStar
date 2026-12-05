@@ -2392,15 +2392,31 @@ export const skills = {
 		audio: ["ext:奥特之星/assets/audio/feiti"],
 		enable: "phaseUse",
 		usable: 1,
-		filterCard: true,
+		filterCard(card, player) {
+			return lib.filter.cardDiscardable(card, player, "leofeiti");
+		},
 		selectCard: [1, Infinity],
 		position: "he",
+		discard: false,
+		lose: false,
 		skillAnimation: true,
 		filterTarget(card, player, target) {
 			return target !== player && lib.filter.targetEnabled({ name: "sha" }, player, target) && lib.filter.targetInRange({ name: "sha" }, player, target);
 		},
 		selectTarget: 1,
+		discardableCards(player) {
+			return player.getCards("he", card => lib.filter.cardDiscardable(card, player, "leofeiti"));
+		},
+		aiLimit(target) {
+			// 即使目标没有牌，也可以弃一张牌发动伤害强化；额外弃牌不能提高收益。
+			return Math.max(1, lib.skill.leofeiti.discardableCards(target).length);
+		},
 		check(card) {
+			const player = get.player();
+			const skill = lib.skill.leofeiti;
+			const targets = ui.selected.targets.length ? ui.selected.targets : game.filterPlayer(target => skill.filterTarget(null, player, target) && get.attitude(player, target) < 0);
+			const limit = Math.max(0, ...targets.map(target => skill.aiLimit(target)));
+			if (ui.selected.cards.length >= limit) return 0;
 			return 8 - get.value(card);
 		},
 		async content(event, trigger, player) {
@@ -2408,38 +2424,101 @@ export const skills = {
 			const target = event.target;
 			const X = cards.length;
 			const choices = ["选项一", "选项二", "背水！"];
-			const choiceList = [`令其弃置${get.cnNumber(X)}张牌`, "此【杀】伤害+1", `背水！失去一点体力`];
+			const choiceList = [`令其弃置${get.cnNumber(X)}张牌`, "此【杀】伤害+1", "背水！失去一点体力"];
 			const result = await player
 				.chooseControl(choices)
 				.set("choiceList", choiceList)
 				.set("prompt", "飞踢：选择一项")
-				.set("X", X)
+				.set("target", target)
 				.set("ai", () => {
-					const evt = _status.event;
+					const evt = get.event();
 					const player = evt.player;
-					const X = evt.X;
+					const count = lib.skill.leofeiti.discardableCards(evt.target).length;
+					if (!count) return "选项二";
 					if (player.getHp() >= 2) return "背水！";
-					if (X >= 3) return "选项二";
 					return "选项一";
 				})
 				.forResult();
-			if (typeof result?.control == "string" && result.control != "cancel2") {
-				await player.discard(cards);
-				if (["选项一", "背水！"].includes(result.control)) {
-					player.setStorage("leofeiti_discard", X);
-				}
-				if (["选项二", "背水！"].includes(result.control)) {
-					player.setStorage("leofeiti_damage", 1);
-				}
-				if (result.control === "背水！") {
-					await player.loseHp(1);
-				}
-				player.addTempSkill("leofeiti_effect");
-				player.addTempSkill("leofeiti_after");
+			if (!choices.includes(result?.control)) return;
+			const cost = player.discard(cards);
+			await cost;
+			const data = {
+				target,
+				cost: cost.getl?.(player)?.cards2?.length ?? cards.length,
+				discard: ["选项一", "背水！"].includes(result.control) ? X : 0,
+				damage: ["选项二", "背水！"].includes(result.control) ? 1 : 0,
+			};
+			if (result.control === "背水！") await player.loseHp(1);
+			if (!player.isIn() || !target.isIn()) return;
+			player.addTempSkill("leofeiti_effect");
+			player.addTempSkill("leofeiti_after");
+			try {
 				const vcard = new lib.element.VCard({ name: "sha" });
 				const next = player.useCard(vcard, target, false);
+				next.set("leofeitiData", data);
 				await next;
+			} finally {
+				player.removeSkill("leofeiti_effect");
+				player.removeSkill("leofeiti_after");
 			}
+		},
+		async wrestle(player, target, useCard, data, targetCost) {
+			const skill = lib.skill.leofeiti;
+			const matches = (current, name) => [current.name, current.name1, current.name2].includes(name);
+			if (!lib.config.extension_奥特之星_easterEgg_enabled || !matches(player, "雷欧") || !matches(target, "梦比优斯") || !player.isIn() || !target.isIn()) return;
+			const leoMax = data.cost + skill.discardableCards(player).length;
+			const mebiusMax = targetCost + skill.discardableCards(target).length;
+			const accept = await target.chooseBool("头铁：是否与雷欧角力？", "取消此【杀】对你的效果，双方同时弃置任意张手牌或装备牌，计入本次飞踢已弃置的牌，弃牌较少者受到差值点伤害。")
+				.set("wrestleDelta", leoMax - mebiusMax)
+				.set("ai", () => get.event().wrestleDelta <= 1)
+				.forResult();
+			if (!accept?.bool || !player.isIn() || !target.isIn()) return;
+			useCard.excluded.add(target);
+			data.damage = 0;
+			const eggs = lib._wmEasterEggs;
+			eggs?.markDiscovered("ultraman_mebius_leo_wrestle");
+			eggs?.markEggCharacter("ultraman_mebius_leo_wrestle", "雷欧");
+			eggs?.markEggCharacter("ultraman_mebius_leo_wrestle", "梦比优斯");
+			target.chat("角力！");
+			game.log(target, "与", player, "角力");
+			const totals = new Map([[player, data.cost], [target, targetCost]]);
+			const participants = [player, target].filter(current => skill.discardableCards(current).length > 0);
+			if (participants.length) {
+				const choose = player.chooseCardOL({
+					list: participants,
+					position: "he",
+					selectCard: [1, Infinity],
+					forced: false,
+					prompt: "角力：选择任意张牌弃置（取消则不弃置）",
+					filterCard: (card, current) => lib.filter.cardDiscardable(card, current, "leofeiti"),
+					allowChooseAll: true,
+				})
+					.set("ai", () => 1)
+					.set("aiCard", current => {
+						const cards = lib.skill.leofeiti.discardableCards(current);
+						return { bool: cards.length > 0, cards };
+					});
+				choose._args?.remove?.("glow_result");
+				const result = await choose.forResult();
+				const lose_list = [];
+				for (const [index, current] of participants.entries()) {
+					if (!current.isIn() || !result?.[index]?.bool) continue;
+					const available = skill.discardableCards(current);
+					const cards = [...new Set(result[index].cards || [])].filter(card => available.includes(card));
+					if (cards.length) lose_list.push([current, cards]);
+				}
+				if (lose_list.length) {
+					const discard = game.loseAsync({ lose_list }).setContent("discardMultiple");
+					await discard;
+					for (const [current, cards] of lose_list) {
+						const count = discard.getl?.(current)?.cards2?.length ?? cards.length;
+						totals.set(current, totals.get(current) + count);
+					}
+				}
+			}
+			const diff = totals.get(player) - totals.get(target);
+			if (diff > 0 && target.isIn() && player.isIn()) await target.damage(diff, player, "nocard");
+			else if (diff < 0 && player.isIn() && target.isIn()) await player.damage(-diff, target, "nocard");
 		},
 		ai: {
 			order: 5,
@@ -2451,6 +2530,7 @@ export const skills = {
 					return 0;
 				},
 				target(player, target) {
+					if (ui.selected.cards.length > lib.skill.leofeiti.aiLimit(target)) return 0;
 					return get.damageEffect(target, player, target);
 				},
 			},
@@ -2463,12 +2543,13 @@ export const skills = {
 				silent: true,
 				popup: false,
 				filter(event, player) {
-					return !!event.card && event.source === player && get.name(event.card) === "sha" && player.getStorage("leofeiti_damage", 0) > 0;
+					const useCard = event.getParent("useCard", true);
+					return event.source === player && event.card && useCard?.card === event.card && useCard.player === player && useCard.leofeitiData?.damage > 0;
 				},
 				content(event, trigger, player) {
-					const num = player.getStorage("leofeiti_damage", 0);
-					trigger.num += num;
-					player.removeStorage("leofeiti_damage");
+					const data = trigger.getParent("useCard", true).leofeitiData;
+					trigger.num += data.damage;
+					data.damage = 0;
 				},
 			},
 			after: {
@@ -2478,15 +2559,22 @@ export const skills = {
 				silent: true,
 				popup: false,
 				filter(event, player) {
-					return get.name(event.card) === "sha" && player.getStorage("leofeiti_discard", 0) > 0;
+					const useCard = event.getParent("useCard", true);
+					const data = useCard?.leofeitiData;
+					return useCard?.player === player && data && !data.handled && data.target === event.target && event.target.isIn();
 				},
 				async content(event, trigger, player) {
-					const X = player.getStorage("leofeiti_discard", 0);
+					const useCard = trigger.getParent("useCard", true);
+					const data = useCard.leofeitiData;
 					const target = trigger.target;
-					if (target && target.isIn()) {
-						await target.chooseToDiscard("he", X, true);
+					data.handled = true;
+					let targetCost = 0;
+					const count = Math.min(data.discard, lib.skill.leofeiti.discardableCards(target).length);
+					if (count > 0) {
+						const result = await target.chooseToDiscard("he", count, true).forResult();
+						targetCost = result?.cards?.length ?? 0;
 					}
-					player.removeStorage("leofeiti_discard");
+					await lib.skill.leofeiti.wrestle(player, target, useCard, data, targetCost);
 				},
 			},
 		},
