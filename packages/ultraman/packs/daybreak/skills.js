@@ -844,6 +844,8 @@ export const skills = {
 				target,
 				position: "h",
 				forced: true,
+				// 使用自定义按钮过滤器，绕过本体对暗置手牌和唯一选项的自动选牌。
+				filterButton: button => !!button.link,
 				ai: button => 1 + Math.random(),
 			}).forResult();
 			const card = result?.links?.[0];
