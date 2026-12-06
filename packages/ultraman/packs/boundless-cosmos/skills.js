@@ -258,6 +258,12 @@ export const skills = {
 			}
 			return false;
 		},
+		getAiScore(player, target) {
+			const att = get.attitude(player, target);
+			if (att > 0 || target === player) return 10;
+			if (att < 0 && (target.hp <= 0 || target.isDying?.() || target.countCards("h") === 1)) return 12;
+			return 0;
+		},
 		async cost(event, trigger, player) {
 			const triggerTarget = trigger.player;
 			const result = await player
@@ -268,7 +274,7 @@ export const skills = {
 				})
 				.set("ai", target => {
 					if (target !== triggerTarget) return 0;
-					return get.attitude(player, target) > 0 ? 10 : 0;
+					return lib.skill.sjyuzhi.getAiScore(player, target);
 				})
 				.forResult();
 			if (!result?.bool) {
@@ -297,8 +303,8 @@ export const skills = {
 			order: 10,
 			result: {
 				target(player, target) {
-					if (get.attitude(player, target) > 0) return 3;
-					return -3;
+					const score = lib.skill.sjyuzhi.getAiScore(player, target);
+					return get.attitude(player, target) < 0 ? -score : score;
 				},
 			},
 		},
@@ -313,6 +319,65 @@ export const skills = {
 			return target.countCards("h") > 0;
 		},
 		selectTarget: 1,
+		getTargetValue(player, target) {
+			const num = target.countCards("h");
+			if (!num) return 0;
+			const att = get.attitude(player, target);
+			const weight = Math.max(1, Math.abs(att));
+			if (att < 0) return num <= 3 ? -(20 - num * 3) / weight : 0;
+			if (att <= 0 && target !== player) return 0;
+			const counts = new Map();
+			for (const card of target.getCards("h")) {
+				const suit = get.suit(card, target);
+				if (suit && suit !== "none") counts.set(suit, (counts.get(suit) || 0) + 1);
+			}
+			const max = Math.max(0, ...counts.values());
+			if (max * 2 > num) return (5 + Math.min(num, 8) * 0.35 + max / num + (target === player ? 0.5 : 0)) / weight;
+			return num <= 3 ? 0.5 / weight : 0;
+		},
+		planExchange(player, target, list) {
+			const allCards = list.flatMap(item => item[1]);
+			const num = list[1][1].length;
+			const friendly = target === player || get.attitude(player, target) >= 0;
+			const suitOf = card => get.suit(card, target);
+			const value = card => get.value(card, target) + (!friendly && (target.hp <= 0 || target.isDying?.()) && ["tao", "jiu"].includes(get.name(card, target)) ? 100 : 0);
+			const sorted = allCards.slice().sort((a, b) => friendly ? value(b) - value(a) : value(a) - value(b));
+			const groups = new Map();
+			for (const card of sorted) {
+				const suit = suitOf(card);
+				if (!groups.has(suit)) groups.set(suit, []);
+				groups.get(suit).push(card);
+			}
+			const partition = hand => [allCards.filter(card => !hand.includes(card)), hand];
+			if (!num) return [allCards, []];
+			if (friendly) {
+				const candidates = [...groups.values()].filter(cards => cards.length >= num).map(cards => cards.slice(0, num));
+				if (candidates.length) {
+					candidates.sort((a, b) => b.reduce((sum, card) => sum + value(card), 0) - a.reduce((sum, card) => sum + value(card), 0));
+					return partition(candidates[0]);
+				}
+			} else if (groups.size >= num) {
+				return partition([...groups.values()].map(cards => cards[0]).sort((a, b) => value(a) - value(b)).slice(0, num));
+			}
+			const hand = sorted.slice(0, num);
+			const unwanted = cards => num > 1 && (friendly ? new Set(cards.map(suitOf)).size === num : new Set(cards.map(suitOf)).size === 1);
+			if (!unwanted(hand)) return partition(hand);
+			let best = null;
+			let bestScore = -Infinity;
+			for (let i = 0; i < hand.length; i++) {
+				for (const card of sorted.slice(num)) {
+					const candidate = hand.slice();
+					candidate[i] = card;
+					if (unwanted(candidate)) continue;
+					const score = candidate.reduce((sum, item) => sum + (friendly ? value(item) : -value(item)), 0);
+					if (score > bestScore) {
+						best = candidate;
+						bestScore = score;
+					}
+				}
+			}
+			return partition(best || hand);
+		},
 		async content(event, trigger, player) {
 			game.playSkillBgm("sj");
 			const target = event.target;
@@ -358,78 +423,7 @@ export const skills = {
 				.set("processAI", list => {
 					const player = get.player();
 					const target = get.event().getParent().target;
-					const attitude = get.attitude(player, target);
-					const allCards = list.map(i => i[1]).flat();
-					const handCount = target.countCards("h");
-					if (attitude >= 0) {
-						const suitMap = {};
-						for (const card of allCards) {
-							const suit = get.suit(card, target);
-							if (!suitMap[suit]) suitMap[suit] = [];
-							suitMap[suit].push(card);
-						}
-						let bestSuit = null;
-						let maxCount = 0;
-						for (const suit in suitMap) {
-							if (suitMap[suit].length >= handCount && suitMap[suit].length > maxCount) {
-								maxCount = suitMap[suit].length;
-								bestSuit = suit;
-							}
-						}
-						if (bestSuit) {
-							const sameSuitCards = suitMap[bestSuit].slice(0, handCount);
-							const remaining = allCards.filter(c => !sameSuitCards.includes(c));
-							return [remaining, sameSuitCards];
-						}
-						const sorted = allCards.sort((a, b) => get.value(b, target) - get.value(a, target));
-						const topCards = sorted.slice(0, handCount);
-						const topSuits = new Set(topCards.map(c => get.suit(c, target)).filter(s => s && s !== "none"));
-						if (topSuits.size === handCount && handCount > 1) {
-							for (let i = handCount; i < sorted.length; i++) {
-								const swapSuit = get.suit(sorted[i], target);
-								if (swapSuit && swapSuit !== "none" && topSuits.has(swapSuit)) {
-									sorted.splice(i, 1);
-									sorted.pop();
-									sorted.push(sorted.splice(handCount - 1, 1)[0]);
-									break;
-								}
-							}
-						}
-						const highValue = sorted.slice(0, handCount);
-						const remaining = sorted.slice(handCount);
-						return [remaining, highValue];
-					} else {
-						const suitSet = new Set();
-						const uniqueSuitCards = [];
-						for (const card of allCards) {
-							const suit = get.suit(card, target);
-							if (!suitSet.has(suit) && uniqueSuitCards.length < handCount) {
-								suitSet.add(suit);
-								uniqueSuitCards.push(card);
-							}
-						}
-						if (uniqueSuitCards.length === handCount) {
-							const remaining = allCards.filter(c => !uniqueSuitCards.includes(c));
-							return [remaining, uniqueSuitCards];
-						}
-						const sorted = allCards.sort((a, b) => get.value(a, target) - get.value(b, target));
-						const topCards = sorted.slice(0, handCount);
-						const firstSuit = get.suit(topCards[0], target);
-						if (firstSuit && firstSuit !== "none" && topCards.every(c => get.suit(c, target) === firstSuit)) {
-							for (let i = handCount; i < sorted.length; i++) {
-								const swapSuit = get.suit(sorted[i], target);
-								if (swapSuit && swapSuit !== "none" && swapSuit !== firstSuit) {
-									sorted.splice(i, 1);
-									sorted.pop();
-									sorted.push(sorted.splice(handCount - 1, 1)[0]);
-									break;
-								}
-							}
-						}
-						const lowValue = sorted.slice(0, handCount);
-						const remaining = sorted.slice(handCount);
-						return [remaining, lowValue];
-					}
+					return lib.skill.sjzhanren.planExchange(player, target, list);
 				});
 			let sjControl = null;
 			if (canOneClickDraw || canOneClickDiscard) {
@@ -626,11 +620,7 @@ export const skills = {
 			order: 10,
 			result: {
 				target(player, target) {
-					if (target !== player) {
-						if (target.countCards("h") > 3) return -5;
-						if (target.countCards("h") === 3) return -3;
-					}
-					return 0.5;
+					return lib.skill.sjzhanren.getTargetValue(player, target);
 				},
 			},
 		},
