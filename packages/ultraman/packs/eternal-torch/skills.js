@@ -2743,6 +2743,7 @@ export const skills = {
 					if (get.attitude(player, target) <= 0) return 0;
 					const used = player.getStorage("adquanneng_used", {});
 					const pid = target.playerid;
+					if (target === player && !(used.draw || []).includes(pid)) return 30;
 					let num = 1;
 					if (!(used.draw || []).includes(pid)) num++;
 					if (!(used.recover || []).includes(pid) && target.hp < target.maxHp) num++;
@@ -2769,6 +2770,7 @@ export const skills = {
 				.chooseControl(valid.map(v => v[1]))
 				.set("prompt", `全能：令${get.translation(target)}执行一项`)
 				.set("ai", () => {
+					if (target === player && valid.some(v => v[0] === "draw")) return valid.findIndex(v => v[0] === "draw");
 					if (valid.some(v => v[0] === "turnOver")) return valid.findIndex(v => v[0] === "turnOver");
 					if (valid.some(v => v[0] === "recover")) return valid.findIndex(v => v[0] === "recover");
 					return 0;
@@ -2812,29 +2814,52 @@ export const skills = {
 		filter(event, player) {
 			return player.countCharge() >= 3;
 		},
+		hasUsedSelfDraw(player) {
+			return (player.getStorage("adquanneng_used", {}).draw || []).includes(player.playerid);
+		},
+		getResetValue(target) {
+			const stock = target.getStockSkills(true, true).filter(skill => {
+				const info = get.info(skill);
+				return info && !info.charlotte && (!info.zhuSkill || target.isZhu2());
+			});
+			const skills = game.expandSkills(stock.slice());
+			let score = 0;
+			for (const skill of target.getSkills(null, false, false)) {
+				const info = get.info(skill);
+				if (info && !info.charlotte && !skills.includes(skill)) score += 2;
+			}
+			const recordSize = value => {
+				if (typeof value === "number") return value > 0 ? Math.min(value, 5) : 0;
+				if (Array.isArray(value)) return Math.min(value.length, 5);
+				if (value instanceof Set || value instanceof Map) return Math.min(value.size, 5);
+				if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+					return Math.min(5, Object.values(value).filter(item => typeof item === "number" ? item > 0 : Array.isArray(item) ? item.length > 0 : !!item).length);
+				}
+				return 0;
+			};
+			for (const key of Object.keys(target.storage || {})) {
+				if (!stock.some(skill => key === skill || key.startsWith(skill + "_"))) continue;
+				if (/(?:_used|_roundcount|_block|_blocker)$/.test(key)) continue;
+				score += recordSize(target.storage[key]);
+			}
+			if (target.countCards("x") > 0 && score > 0) score++;
+			return score;
+		},
+		getTargetScore(player, target) {
+			const charge = player.countCharge();
+			if (charge < 3) return 0;
+			const hasCombo = player.hasSkill("adquanneng");
+			const used = this.hasUsedSelfDraw(player);
+			if (target === player) return hasCombo && used ? 20 : 0;
+			if (get.attitude(player, target) >= 0 || charge < (hasCombo ? 6 : 3)) return 0;
+			if (hasCombo && !used) return 0;
+			const value = this.getResetValue(target);
+			return value > 0 ? 30 + Math.min(value, 20) : 0;
+		},
 		async content(event, trigger, player) {
 			const targetResult = await player
 				.chooseTarget("净化：是否消耗3点蓄力点，令一名角色重置所有技能？", (card, from, target) => true)
-				.set("ai", target => {
-					const p = _status.event.player;
-					const att = get.attitude(p, target);
-					const hasMarks = Object.keys(target.storage).some(key => {
-						const v = target.storage[key];
-						return (typeof v === "number" && v > 0) || (Array.isArray(v) && v.length > 0);
-					});
-					const hasExileCards = target.countCards("x") > 0;
-					const hasLimited = target.getSkills().some(skill => {
-						const info = get.info(skill);
-						return info && info.limited;
-					});
-					if (att < 0 && (hasMarks || hasExileCards)) {
-						return 15;
-					}
-					if (target === p || (att >= 0 && hasLimited)) {
-						return 10;
-					}
-					return 1;
-				})
+				.set("ai", target => lib.skill.adjinghua.getTargetScore(get.player(), target))
 				.forResult();
 			if (!targetResult.bool || !targetResult.targets?.length) {
 				delete player.getStat("skill").adjinghua;
@@ -2889,10 +2914,12 @@ export const skills = {
 			}
 		},
 		ai: {
-			order: 9,
+			order: 15,
 			result: {
 				player(player) {
-					return 1;
+					const skill = lib.skill.adjinghua;
+					if (skill.getTargetScore(player, player) > 0) return 1;
+					return game.hasPlayer(target => skill.getTargetScore(player, target) > 0) ? 1 : 0;
 				},
 			},
 		},
