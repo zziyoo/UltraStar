@@ -821,6 +821,7 @@ export const skills = {
 			},
 		},
 	},
+	/*
 	wxmbysranhui: {
 		init() {
 			game.addGlobalSkill("wxmbysranhui_tag");
@@ -962,6 +963,126 @@ export const skills = {
 					if (count) await player.discardPlayerCard(target, "he", count, true);
 				},
 			},
+			tag: {
+				charlotte: true,
+				forced: true,
+				silent: true,
+				popup: false,
+				trigger: { player: "useCard", global: ["loseAfter", "loseAsyncAfter"] },
+				filter(event, player) {
+					const skill = lib.skill.wxmbysranhui;
+					if (event.name === "useCard") return skill.getUseMarks(event, player).length > 0;
+					return player.isIn() && skill.getDiscarded(event, player).length > 0;
+				},
+				async content(event, trigger, player) {
+					const skill = lib.skill.wxmbysranhui;
+					if (trigger.name === "useCard") {
+						for (const [card, tag] of skill.getUseMarks(trigger, player)) {
+							if (!player.isIn()) break;
+							const source = skill.getSource(tag);
+							const result = await player.chooseToDiscard("he", 1, "燃毁牌：弃置一张牌，否则受到1点火焰伤害")
+								.set("ai", card => 8 - get.value(card))
+								.forResult();
+							if (!result?.bool && player.isIn()) {
+								if (source?.isIn()) await player.damage(1, "fire", source, "nocard");
+								else await player.damage(1, "fire", "nosource", "nocard");
+							}
+						}
+					} else {
+						const cards = skill.getDiscarded(trigger, player);
+						if (cards.length && player.isIn()) await player.gain(cards, "gain2");
+					}
+				},
+			},
+		},
+	},
+	*/
+	wxmbysranhui: {
+		init() {
+			game.addGlobalSkill("wxmbysranhui_tag");
+		},
+		trigger: { player: "useCardToPlayered" },
+		direct: true,
+		tagPrefix: "wxmbysranhui_tag_",
+		tagFor(player) {
+			return this.tagPrefix + player.playerid;
+		},
+		getTags(card) {
+			return (card.gaintag || []).filter(tag => tag.startsWith(this.tagPrefix));
+		},
+		getSource(tag) {
+			const id = tag.slice(this.tagPrefix.length);
+			return [...(game.players || []), ...(game.dead || [])].find(current => String(current.playerid) === id);
+		},
+		markCard(player, target) {
+			const card = target.getCards("h", card => !this.getTags(card).length).randomGet();
+			if (!card) return;
+			const tag = this.tagFor(player);
+			if (!lib.translate[tag]) game.addTempTag(tag, "燃毁·" + get.translation(player));
+			target.addGaintag([card], tag);
+		},
+		canMark(target) {
+			return target.isIn() && target.countCards("h", card => !this.getTags(card).length) > 0;
+		},
+		canDiscard(player, target) {
+			return target.isIn() && target.countDiscardableCards(player, "he") > 0;
+		},
+		getEligibleTargets(event, player) {
+			return event.targets.filter(target => target !== player && target.isIn() && (!target.countCards("h") || this.canMark(target) || this.canDiscard(player, target)));
+		},
+		getUseMarks(event, player) {
+			const marks = new Map();
+			const cards = event.cards || [];
+			for (const loss of player.getHistory("lose", evt => evt.getParent() === event || evt.relatedEvent === event)) {
+				for (const card of loss.hs || []) {
+					if (!cards.includes(card)) continue;
+					for (const tag of loss.gaintag_map?.[card.cardid] || []) {
+						if (tag.startsWith(this.tagPrefix) && tag !== this.tagFor(player)) marks.set(card, tag);
+					}
+				}
+			}
+			return [...marks.entries()];
+		},
+		getDiscarded(event, source) {
+			if (event.type !== "discard" || event.getlx === false) return [];
+			const tag = this.tagFor(source);
+			const cards = new Set();
+			for (const holder of [...(game.players || []), ...(game.dead || [])]) {
+				const loss = event.getl?.(holder);
+				for (const card of loss?.hs || []) {
+					if (loss.gaintag_map?.[card.cardid]?.includes(tag) && get.position(card, true) === "d") cards.add(card);
+				}
+			}
+			return [...cards];
+		},
+		filter(event, player) {
+			return event.isFirstTarget && lib.skill.wxmbysranhui.getEligibleTargets(event, player).length > 0;
+		},
+		async content(event, trigger, player) {
+			const skill = lib.skill.wxmbysranhui;
+			const eligible = skill.getEligibleTargets(trigger, player);
+			if (!eligible.length) return;
+			const selected = await player.chooseTarget([1, eligible.length], "燃毁：选择任意名目标角色", (card, player, target) => get.event().eligible.includes(target))
+				.set("eligible", eligible)
+				.set("ai", target => -get.attitude(get.player(), target))
+				.forResult();
+			if (!selected?.bool || !selected.targets?.length || !player.isIn()) return;
+			const affected = selected.targets.filter(target => eligible.includes(target) && target.isIn());
+			if (!affected.length) return;
+			player.logSkill("wxmbysranhui", affected);
+			const empty = new Set();
+			for (const target of affected) {
+				if (!target.isIn()) continue;
+				if (!target.countCards("h")) empty.add(target);
+				else skill.markCard(player, target);
+			}
+			for (const target of affected) {
+				if (!player.isIn() || !target.isIn()) continue;
+				if (skill.canDiscard(player, target)) await player.discardPlayerCard(target, "he", true);
+				if (empty.has(target) && player.isIn() && target.isIn()) await target.damage(1, "fire", player, "nocard");
+			}
+		},
+		subSkill: {
 			tag: {
 				charlotte: true,
 				forced: true,
