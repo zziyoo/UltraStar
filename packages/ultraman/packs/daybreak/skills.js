@@ -117,7 +117,9 @@ export const skills = {
 			game.playSkillBgm("sydj");
 			player.markAuto("sydjhuihuang", [trigger.card.name]);
 			trigger.targets.remove(player);
-			trigger.getParent().triggeredTargets2.remove(player);
+			const useEvent = trigger.getParent();
+			useEvent.triggeredTargets2.remove(player);
+			if (!useEvent.targets.length) useEvent.all_excluded = true;
 			trigger.untrigger();
 		},
 		onremove: true,
@@ -150,7 +152,9 @@ export const skills = {
 					if (result.bool) {
 						player.logSkill("sydjhuihuang");
 						trigger.targets.remove(player);
-						trigger.getParent().triggeredTargets2.remove(player);
+						const useEvent = trigger.getParent();
+						useEvent.triggeredTargets2.remove(player);
+						if (!useEvent.targets.length) useEvent.all_excluded = true;
 						trigger.untrigger();
 						game.log(player, "弃置了一张牌取消了", trigger.card);
 					}

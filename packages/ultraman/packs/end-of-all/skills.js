@@ -113,7 +113,9 @@ export const skills = {
 				.forResult();
 			if (result?.suit === targetSuit) {
 				trigger.targets.remove(player);
-				trigger.getParent().triggeredTargets2.remove(player);
+				const useEvent = trigger.getParent();
+				useEvent.triggeredTargets2.remove(player);
+				if (!useEvent.targets.length) useEvent.all_excluded = true;
 				trigger.untrigger();
 			}
 		},

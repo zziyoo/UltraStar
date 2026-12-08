@@ -1477,9 +1477,9 @@ export const skills = {
 		},
 	},
 	dnqiji: {
-		trigger: { global: "useCardBegin" },
+		trigger: { global: "useCard" },
 		filter(event, player) {
-			if (event.player === player) return false;
+			if (event.player === player || event.all_excluded) return false;
 			if (!event.card || !event.targets || !event.targets.includes(player)) return false;
 			const cardType = get.type2(event.card);
 			return cardType === "basic" || cardType === "trick" || cardType === "equip";
@@ -1523,7 +1523,8 @@ export const skills = {
 			if (guess === "基本牌" && cardType === "basic") correct = true;
 			if (guess === "锦囊牌" && cardType === "trick") correct = true;
 			if (correct) {
-				trigger.cancel();
+				trigger.targets.length = 0;
+				trigger.all_excluded = true;
 				game.log(player, "猜对了", get.translation(card), "的类型");
 				const cardName = get.translation(card);
 				const canDiscard4 = player.countCards("he") >= 4;
@@ -1546,15 +1547,9 @@ export const skills = {
 					.set("canDiscard4", canDiscard4)
 					.set("cardName", cardName)
 					.forResult();
-				let actualCards = [];
-				if (trigger.cards?.length > 0) {
-					actualCards = trigger.cards.filter(c => c && c.isCard !== false);
-				}
-				if (actualCards.length > 0) {
-					await trigger.player.lose(actualCards, ui.ordering).set("getlx", false);
-				}
+				const actualCards = (trigger.cards || []).filter(card => get.position(card, true) === "o");
 				if (result2.control === "使用" + cardName + "") {
-					const actualCard = actualCards.length > 0 ? actualCards[0] : card;
+					const actualCard = get.autoViewAs({ name: card.name, nature: card.nature, isCard: card.isCard }, actualCards);
 					const cardObj = card.name;
 					const selectTarget = lib.filter.selectTarget({ name: cardObj }, player, _status.event);
 					player.addTempSkill("dnqiji_directHit", "useCardAfter");
@@ -1569,16 +1564,16 @@ export const skills = {
 							.set("forced", true)
 							.forResult();
 						if (targetResult.targets?.length > 0) {
-							await player.useCard(actualCard, targetResult.targets);
+							await player.useCard(actualCard, actualCards, targetResult.targets);
 						}
 					} else {
 						const autoTargets = game.filterPlayer(target => {
 							return lib.filter.filterTarget({ name: cardObj }, player, target);
 						});
 						if (autoTargets.length > 0) {
-							await player.useCard(actualCard, autoTargets);
+							await player.useCard(actualCard, actualCards, autoTargets);
 						} else {
-							await player.useCard(actualCard);
+							await player.useCard({ card: actualCard, cards: actualCards, targets: [] });
 						}
 					}
 				} else if (result2.control === "回复体力并摸牌") {
