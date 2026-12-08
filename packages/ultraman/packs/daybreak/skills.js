@@ -332,7 +332,10 @@ export const skills = {
 					evt.selectedButtons = [];
 					const selected = { key: null };
 					const dialog = ui.create.dialog("至高");
-					dialog.style.zoom = "0.85";
+					dialog.classList.add("fullheight", "fixed");
+					dialog.css({ zoom: "0.85", marginTop: "auto", marginBottom: "auto" });
+					dialog.style.setProperty("top", "0", "important");
+					dialog.style.setProperty("bottom", "0", "important");
 					const subCss = { border: "none", minHeight: "0px", background: "transparent" };
 					dialog.addNewRow(
 						{
@@ -357,27 +360,35 @@ export const skills = {
 						}
 					);
 					const okButton = ui.create.control("ok", () => {
-						_status.imchoosing = false;
-						dialog.close();
-						okButton.close();
-						cancelButton?.close();
+						closeDialog();
 						resolve({ bool: true, cards: evt.selectedCards.slice(), key: selected.key });
 						game.resume();
 					});
 					okButton.classList.add("disabled");
 					const cancelButton = ui.create.control("cancel2", () => {
-						_status.imchoosing = false;
-						dialog.close();
-						okButton.close();
-						cancelButton.close();
+						closeDialog();
 						resolve({ bool: false });
 						game.resume();
 					});
-					dialog.switchToAuto = function () {
+					const hideButton = ui.create.control("隐藏窗口", "stayleft", () => {
+						const hidden = dialog.style.display === "none";
+						dialog.style.display = hidden ? "" : "none";
+						hideButton.childNodes[0].innerHTML = hidden ? "隐藏窗口" : "显示窗口";
+					});
+					const previousSwitchToAuto = evt.switchToAuto;
+					function closeDialog() {
 						_status.imchoosing = false;
+						if (evt.switchToAuto === dialog.switchToAuto) {
+							if (previousSwitchToAuto) evt.switchToAuto = previousSwitchToAuto;
+							else delete evt.switchToAuto;
+						}
 						dialog.close();
 						okButton.close();
 						cancelButton.close();
+						hideButton.close();
+					}
+					dialog.switchToAuto = function () {
+						closeDialog();
 						let bestKey = null;
 						let bestCards = null;
 						let minLen = Infinity;
@@ -400,6 +411,7 @@ export const skills = {
 						resolve({ bool: false });
 						game.resume();
 					};
+					evt.switchToAuto = dialog.switchToAuto;
 					const itemCss = { border: "solid #c6b3b3 2px", minHeight: "100px" };
 					function makeClickHandler(key) {
 						return function (container, item) {
