@@ -320,11 +320,14 @@ export const skills = {
 			const lvchang = player.getExpansions("ffshenpan_lvchang");
 			const target = trigger.player;
 			const result = await player
-				.chooseCardButton({
-					cards: lvchang,
-					select: 1,
-					prompt: `是否对${get.translation(target)}发动【颂诗】？选择一张"律偿"牌交给其`,
-					ai(button) {
+				.chooseButtonTarget({
+					createDialog: [`是否对${get.translation(target)}发动【颂诗】？选择一张"律偿"牌交给其`, lvchang, "hidden"],
+					selectButton: 1,
+					selectTarget: 0,
+					filterTarget: () => false,
+					canHidden: true,
+					ai2: () => 1,
+					ai1(button) {
 						const att = get.attitude(player, target);
 						if (att <= 0) return -100;
 						return get.value(button.link, target);
@@ -374,8 +377,11 @@ export const skills = {
 					targetInRange(card, player, target) {
 						if (card.cards?.some(cx => cx.hasGaintag("ffsongshi_lvchang"))) return true;
 					},
-					cardValue(card, player) {
-						if (card.cards?.some(cx => cx.hasGaintag("ffsongshi_lvchang"))) return 8;
+					aiOrder(player, card, num) {
+						if (num <= 0 || !card.cardid || !player.getStorage("ffsongshi_effect").includes(card.cardid)) return;
+						if (card.hasGaintag?.("ffsongshi_lvchang") || card.cards?.some(cx => cx.cardid === card.cardid && cx.hasGaintag("ffsongshi_lvchang"))) {
+							return num + 1.5;
+						}
 					},
 				},
 				filter(event, player, name) {
