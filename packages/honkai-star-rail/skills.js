@@ -1400,10 +1400,12 @@ export const skills = {
 			const currentHp = target.hp;
 			if (currentHp < 1) {
 				const recoverNum = 1 - currentHp;
-				trigger.untrigger();
 				await target.recover(recoverNum);
-				target.setStorage("xdyuejian_debt", recoverNum);
-				target.addSkill("xdyuejian_debt");
+				const recovered = Math.max(0, target.hp - currentHp);
+				if (recovered > 0) {
+					target.setStorage("xdyuejian_debt", recovered);
+					target.addSkill("xdyuejian_debt");
+				}
 			}
 		},
 		subSkill: {
