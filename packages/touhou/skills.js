@@ -87,6 +87,9 @@ export const skills = {
 		mark: true,
 		marktext: "⑨",
 		intro: {
+			markcount(storage) {
+				return Array.isArray(storage) ? storage.reduce((a, b) => a + b, 0) : 0;
+			},
 			content(storage) {
 				if (!Array.isArray(storage) || !storage.length) return "尚未记录进入弃牌堆的牌";
 				const sum = storage.reduce((a, b) => a + b, 0);
