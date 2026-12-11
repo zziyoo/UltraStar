@@ -416,9 +416,9 @@ function makePlayer(name, hp = 4) {
 		chooseControl(list) {
 			const event = game.createEvent("chooseControl");
 			event.player = player;
-			event.__list = list;
+			event.__list = Array.isArray(list) ? list : list.controls;
 			event.__run = async () => {};
-			event.result = decisions.control.length ? { control: decisions.control.shift() } : { control: toArray(list)[0] };
+			event.result = decisions.control.length ? { control: decisions.control.shift() } : { control: toArray(event.__list)[0] };
 			return event;
 		},
 		chooseCardButton() {
@@ -547,7 +547,23 @@ async function dispatch(baseEvent, timing) {
 	}
 	for (const item of todo) {
 		if (item.info.filter && !item.info.filter(baseEvent, item.player, timing)) continue;
+		let result;
+		if (!item.info.forced && !item.info.direct && item.info.cost) {
+			const cost = game.createEvent(item.skillId + "_cost");
+			cost.player = item.player;
+			cost.skill = item.skillId;
+			cost._trigger = baseEvent;
+			cost.triggername = timing;
+			cost.setContent(() => item.info.cost(cost, baseEvent, item.player));
+			result = await cost;
+			if (!result?.bool) continue;
+		}
 		const event = game.createEvent(item.skillId);
+		if (result) {
+			event.targets = result.targets?.slice();
+			event.cards = result.cards?.slice();
+			event.cost_data = result.cost_data;
+		}
 		event.player = item.player;
 		event.skill = item.skillId;
 		event._trigger = baseEvent;
