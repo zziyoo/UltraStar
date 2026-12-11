@@ -334,7 +334,6 @@ export const skills = {
 			const target = event.target;
 			return target.countCards("hej") > 0;
 		},
-		direct: true,
 		locked: false,
 		states: ["dlhchizhuo_adddamage", "dlhchizhuo_back", "dlhchizhuo_phase", "dlhchizhuo_die", "dlhchizhuo_clear"],
 		getBatches(player) {
@@ -397,7 +396,7 @@ export const skills = {
 						.chooseCardButton("炽灼：选择要分配的牌", true, pool, [1, pool.length])
 						.set("allowChooseAll", true)
 						.set("complexSelect", false)
-						.set("ai", button => get.value(button.link, source))
+						.set("ai", button => get.value(button.link, get.player()))
 						.forResult();
 					if (!picked.bool || !picked.links?.length) return;
 					chosen = picked.links.slice(0);
@@ -407,7 +406,7 @@ export const skills = {
 				const result = await source
 					.chooseTarget(`选择一名角色获得${get.translation(chosen)}`, true)
 					.set("ai", target => {
-						const att = get.attitude(source, target);
+						const att = get.attitude(get.player(), target);
 						if (att <= 0) return -1;
 						return att + (target.countCards("h") < 2 ? 5 : 0);
 					})
@@ -428,21 +427,20 @@ export const skills = {
 		clearStorage(player) {
 			lib.skill.dlhchizhuo.cleanup(player);
 		},
-		async content(event, trigger, player) {
+		logTarget: "target",
+		async cost(event, trigger, player) {
 			const target = trigger.target;
-			const useEvent = trigger.getParent("useCard");
 			const choices = [];
 			if (target.countCards("j") > 0) choices.push("判定区");
 			if (target.countCards("e") > 0) choices.push("装备区");
 			if (target.countCards("h") > 0) choices.push("手牌区");
 			choices.push("cancel2");
 			const controlResult = await player
-				.chooseControl(choices)
-				.set("prompt", get.prompt("dlhchizhuo", target))
+				.chooseControl({ controls: choices, prompt: get.prompt("dlhchizhuo", target) })
 				.set("target", target)
 				.set("ai", () => {
-					const t = _status.event.target;
-					const p = _status.event.player;
+					const t = get.event().target;
+					const p = get.player();
 					if (!t) return "cancel2";
 					const att = get.attitude(p, t);
 					if (att > 0) {
@@ -454,9 +452,14 @@ export const skills = {
 					return "cancel2";
 				})
 				.forResult();
-			if (!controlResult.control || controlResult.control === "cancel2") return;
-			player.logSkill("dlhchizhuo", target);
 			const area = controlResult.control;
+			event.result = { bool: !!area && area !== "cancel2", targets: [target], cost_data: area };
+		},
+		async content(event, trigger, player) {
+			const target = event.targets[0];
+			if (!target?.isIn()) return;
+			const useEvent = trigger.getParent("useCard");
+			const area = event.cost_data;
 			let cards;
 			if (area === "判定区") cards = target.getCards("j").slice(0);
 			else if (area === "装备区") cards = target.getCards("e").slice(0);
@@ -1443,9 +1446,13 @@ export const skills = {
 					const owner = player._trueMe;
 					const limit = Math.max(1, Math.floor(owner.countMark("fjqiqing") / 2));
 					if (player.isUnderControl()) game.swapPlayerAuto(player);
-					const result = await player.chooseTarget("破霭：移除风堇一半的“虹”标记，令至多" + limit + "名其他角色各受到1点伤害", [1, Math.min(limit, game.countPlayer(current => current !== player))], (card, current, target) => current !== target)
-						.set("ai", target => get.damageEffect(target, get.player(), get.player()))
-						.forResult();
+					const result = await player.chooseTarget({
+						prompt: "破霭：移除风堇一半的“虹”标记，令至多" + limit + "名其他角色各受到1点伤害",
+						selectTarget: [1, Math.min(limit, game.countPlayer(current => current !== player))],
+						filterTarget: (card, player, target) => player !== target,
+						ai: target => get.damageEffect(target, get.player(), get.player()),
+						allowChooseAll: true,
+					}).forResult();
 					if (result.bool && result.targets?.length && (player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) && player.hasSkill("xykapoai") && owner.isIn() && owner.countMark("fjqiqing")) {
 						await player.useSkill({ skill: "xykapoai", targets: result.targets, cards: [] });
 					}
@@ -1463,9 +1470,12 @@ export const skills = {
 		async cost(event, trigger, player) {
 			const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
 			const targets = game.filterPlayer(current => current !== player && changed.some(evt => evt.player === current));
-			event.result = await player.chooseTarget("沐雨：令本回合体力值减少过的其他角色各回复1点体力，然后你失去1点体力", [1, targets.length], (card, current, target) => get.event().eligible.includes(target))
-				.set("eligible", targets)
-				.set("allowChooseAll", true)
+			event.result = await player.chooseTarget({
+				prompt: "沐雨：令本回合体力值减少过的其他角色各回复1点体力，然后你失去1点体力",
+				selectTarget: [1, targets.length],
+				filterTarget: (card, current, target) => get.event().eligible.includes(target),
+				allowChooseAll: true,
+			}).set("eligible", targets)
 				.set("ai", target => {
 					const current = get.player();
 					const value = get.recoverEffect(target, current, current);
@@ -1477,7 +1487,7 @@ export const skills = {
 				.forResult();
 		},
 		async content(event, trigger, player) {
-			for (const target of event.targets) {
+			for (const target of event.targets.sortBySeat()) {
 				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
 			}
 			await event.trigger("xykamuyuRecoverAfter");
@@ -1495,7 +1505,7 @@ export const skills = {
 			if (!targets.length) return;
 			owner.removeMark("fjqiqing", count);
 			for (const target of targets) {
-				if (target.isIn()) await target.damage(1, player);
+				if (target.isIn()) await target.damage({ num: 1, source: player, nocard: true });
 			}
 		},
 	},
