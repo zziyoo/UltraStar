@@ -26,7 +26,7 @@ function hasDawn(player, owner) {
 
 function ikaHealTargets(player) {
 	const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
-	return game.filterPlayer(current => current !== player && current.isDamaged() && changed.some(evt => evt.player === current));
+	return game.filterPlayer(current => current !== player && changed.some(evt => evt.player === current));
 }
 
 function canIkaAttack(ika, event) {
@@ -1345,11 +1345,8 @@ export const skills = {
 	fjrunze: {
 		enable: "phaseUse",
 		usable: 1,
-		filter(event, player) {
-			return game.hasPlayer(target => target.isDamaged());
-		},
 		filterTarget(card, player, target) {
-			return target.isDamaged();
+			return true;
 		},
 		selectTarget: [1, Infinity],
 		allowChooseAll: true,
@@ -1361,7 +1358,13 @@ export const skills = {
 		},
 		ai: {
 			order: 9,
-			result: { target(player, target) { return get.recoverEffect(target, player, target); } },
+			result: {
+				player(player) {
+					const ika = findIka(player);
+					return isIkaActive(ika) && hasDawn(ika, player) && ika.hasSkill("xykapoai") && player.countMark("fjqiqing") && game.hasPlayer(target => target !== ika && get.damageEffect(target, ika, player) > 0) ? 1 : 0;
+				},
+				target(player, target) { return target.isDamaged() ? get.recoverEffect(target, player, target) : 0; },
+			},
 		},
 	},
 	fjfuxiao: {
@@ -1382,13 +1385,17 @@ export const skills = {
 			const recipients = Array.from(new Set([...targets, player, ...(ika ? [ika] : [])]));
 			for (const current of recipients) {
 				const entries = getDawnEntries(current).filter(entry => entry.owner !== player.playerid);
-				setDawnEntries(current, [...entries, { owner: player.playerid, turns: 3, hp: targets.includes(current) }]);
+				setDawnEntries(current, [...entries, { owner: player.playerid, turns: 3, hp: false }]);
 				current.addSkill("fjfuxiao_yuguotianqing");
 			}
 			player.disableSkill("fjfuxiao_yuguotianqing", "fjfuxiao");
 			for (const target of targets) {
 				if (!target.isIn()) continue;
-				await target.gainMaxHp(1);
+				const gain = target.gainMaxHp(1);
+				await gain;
+				if (gain.changedMaxHp > 0) {
+					setDawnEntries(target, getDawnEntries(target).map(entry => entry.owner === player.playerid ? { ...entry, hp: true } : entry));
+				}
 				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
 			}
 		},
@@ -1403,6 +1410,7 @@ export const skills = {
 				silent: true,
 				popup: false,
 				forceOut: true,
+				forceDie: true,
 				mark: true,
 				marktext: "晴",
 				intro: {
@@ -1417,6 +1425,7 @@ export const skills = {
 				},
 				trigger: { global: ["phaseBefore", "logSkill", "useSkillAfter", "dieAfter"], player: "xykamuyuRecoverAfter" },
 				filter(event, player, name) {
+					if (name === "dieAfter" && event.player === player) return getDawnEntries(player).length > 0;
 					if (name === "phaseBefore" || name === "dieAfter") return getDawnEntries(player).some(entry => entry.owner === event.player.playerid);
 					if (name === "xykamuyuRecoverAfter") return isIkaActive(player) && hasDawn(player, player._trueMe);
 					return player.name === "小伊卡" && canIkaAttack(player, event);
@@ -1426,7 +1435,7 @@ export const skills = {
 						const expired = [];
 						const remaining = [];
 						for (const entry of getDawnEntries(player)) {
-							if (entry.owner !== trigger.player.playerid) {
+							if (entry.owner !== trigger.player.playerid && !(event.triggername === "dieAfter" && trigger.player === player)) {
 								remaining.push(entry);
 								continue;
 							}
@@ -1434,7 +1443,7 @@ export const skills = {
 							else remaining.push({ ...entry, turns: entry.turns - 1 });
 						}
 						setDawnEntries(player, remaining);
-						if (player === trigger.player && expired.length) player.enableSkill("fjfuxiao_yuguotianqing");
+						if (expired.some(entry => entry.owner === player.playerid)) player.enableSkill("fjfuxiao_yuguotianqing");
 						if (!remaining.length) player.removeSkill("fjfuxiao_yuguotianqing");
 						if (event.triggername === "phaseBefore" && player.isAlive()) {
 							for (const entry of expired) {
@@ -1478,7 +1487,7 @@ export const skills = {
 					const value = get.recoverEffect(target, current, current);
 					if (value <= 0) return value;
 					const owner = current._trueMe;
-					const extra = hasDawn(current, owner) && target.getDamagedHp() >= 2 ? 1 : 0;
+					const extra = current.storage.fjfuxiao_yuguotianqing?.some(entry => entry.owner === owner?.playerid && entry.turns > 0) && target.getDamagedHp() >= 2 ? 1 : 0;
 					return value + extra - (ui.selected.targets.length ? 0 : current.hp <= 1 ? 1.5 : 0.5);
 				})
 				.forResult();
