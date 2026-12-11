@@ -127,7 +127,6 @@ export const skills = {
 		group: ["sydjhuihuang_cancel", "sydjhuihuang_phase"],
 		subSkill: {
 			cancel: {
-				direct: true,
 				trigger: {
 					target: "useCardToTarget",
 				},
@@ -135,29 +134,30 @@ export const skills = {
 					if (event.player === player) return false;
 					return player.getStorage("sydjhuihuang", []).includes(event.card.name);
 				},
-				async content(event, trigger, player) {
+				async cost(event, trigger, player) {
 					const cardType2 = get.type2(trigger.card, false);
-					const result = await player
-						.chooseToDiscard("he", "是否弃置一张" + get.translation(cardType2) + "类型的牌取消" + get.translation(trigger.card) + "？")
-						.set("ai", card => {
-							if (get.attitude(player, trigger.player) >= 0) return -1;
-							const type2 = get.type2(card, false);
-							if (type2 === cardType2) return 5 - get.value(card);
-							return -1;
-						})
-						.set("filterCard", card => {
-							return get.type2(card, false) === cardType2;
-						})
-						.forResult();
-					if (result.bool) {
-						player.logSkill("sydjhuihuang");
-						trigger.targets.remove(player);
-						const useEvent = trigger.getParent();
-						useEvent.triggeredTargets2.remove(player);
-						if (!useEvent.targets.length) useEvent.all_excluded = true;
-						trigger.untrigger();
-						game.log(player, "弃置了一张牌取消了", trigger.card);
-					}
+					event.result = await player.chooseToDiscard({
+						position: "he",
+						prompt: "是否弃置一张" + get.translation(cardType2) + "类型的牌取消" + get.translation(trigger.card) + "？",
+						chooseonly: true,
+						filterCard(card, player) {
+							return get.type2(card, false) === get.event().cardType2 && lib.filter.cardDiscardable(card, player, "sydjhuihuang");
+						},
+						ai(card) {
+							return get.attitude(get.player(), get.event().source) >= 0 ? -1 : 5 - get.value(card);
+						},
+					}).set("cardType2", cardType2).set("source", trigger.player).forResult();
+				},
+				async content(event, trigger, player) {
+					const cards = event.cards.filter(card => player.getCards("he").includes(card) && lib.filter.cardDiscardable(card, player, "sydjhuihuang"));
+					if (!cards.length) return;
+					await player.discard(cards);
+					trigger.targets.remove(player);
+					const useEvent = trigger.getParent();
+					useEvent.triggeredTargets2.remove(player);
+					if (!useEvent.targets.length) useEvent.all_excluded = true;
+					trigger.untrigger();
+					game.log(player, "弃置了一张牌取消了", trigger.card);
 				},
 			},
 			phase: {
@@ -801,7 +801,7 @@ export const skills = {
 			const canDiscard = player.countCards("he", card => lib.filter.cardDiscardable(card, player, "wxmbyschongji")) >= 2;
 			let paid = false;
 			if (canDiscard) {
-				const result = await player.chooseToDiscard("he", 2, "冲击：弃置两张牌，或取消并失去1点体力")
+				const result = await player.chooseToDiscard({ position: "he", selectCard: 2, prompt: "冲击：弃置两张牌，或取消并失去1点体力", filterCard: (card, player) => lib.filter.cardDiscardable(card, player, "wxmbyschongji") })
 					.set("ai", card => {
 						const player = get.player();
 						return (player.hp <= 2 ? 9 : 5) - get.value(card);
@@ -842,7 +842,6 @@ export const skills = {
 			game.addGlobalSkill("wxmbysranhui_tag");
 		},
 		trigger: { player: "useCardToPlayered" },
-		direct: true,
 		tagPrefix: "wxmbysranhui_tag_",
 		tagFor(player) {
 			return this.tagPrefix + player.playerid;
@@ -898,18 +897,25 @@ export const skills = {
 		filter(event, player) {
 			return event.isFirstTarget && lib.skill.wxmbysranhui.getEligibleTargets(event, player).length > 0;
 		},
+		async cost(event, trigger, player) {
+			const eligible = lib.skill.wxmbysranhui.getEligibleTargets(trigger, player);
+			if (!eligible.length) {
+				event.result = { bool: false };
+				return;
+			}
+			event.result = await player.chooseTarget({
+				prompt: "燃毁：选择任意名目标角色",
+				selectTarget: [1, eligible.length],
+				filterTarget: (card, player, target) => get.event().eligible.includes(target),
+				ai: target => -get.attitude(get.player(), target),
+				allowChooseAll: true,
+			}).set("eligible", eligible).forResult();
+		},
 		async content(event, trigger, player) {
 			const skill = lib.skill.wxmbysranhui;
 			const eligible = skill.getEligibleTargets(trigger, player);
-			if (!eligible.length) return;
-			const selected = await player.chooseTarget([1, eligible.length], "燃毁：选择任意名目标角色", (card, player, target) => get.event().eligible.includes(target))
-				.set("eligible", eligible)
-				.set("ai", target => -get.attitude(get.player(), target))
-				.forResult();
-			if (!selected?.bool || !selected.targets?.length || !player.isIn()) return;
-			const affected = selected.targets.filter(target => eligible.includes(target) && target.isIn());
-			if (!affected.length) return;
-			player.logSkill("wxmbysranhui", affected);
+			const affected = event.targets.filter(target => eligible.includes(target) && target.isIn()).sortBySeat();
+			if (!affected.length || !player.isIn()) return;
 			const empty = new Set();
 			for (const target of affected) {
 				if (!target.isIn()) continue;
@@ -919,7 +925,7 @@ export const skills = {
 			for (const target of affected) {
 				if (!player.isIn() || !target.isIn()) continue;
 				if (skill.canDiscard(player, target)) await player.discardPlayerCard(target, "he", true);
-				if (empty.has(target) && player.isIn() && target.isIn()) await target.damage(1, "fire", player, "nocard");
+				if (empty.has(target) && player.isIn() && target.isIn()) await target.damage({ num: 1, nature: "fire", source: player, nocard: true });
 			}
 		},
 		subSkill: {
@@ -944,8 +950,8 @@ export const skills = {
 								.set("ai", card => 8 - get.value(card))
 								.forResult();
 							if (!result?.bool && player.isIn()) {
-								if (source?.isIn()) await player.damage(1, "fire", source, "nocard");
-								else await player.damage(1, "fire", "nosource", "nocard");
+								if (source?.isIn()) await player.damage({ num: 1, nature: "fire", source, nocard: true });
+								else await player.damage({ num: 1, nature: "fire", nosource: true, nocard: true });
 							}
 						}
 					} else {
