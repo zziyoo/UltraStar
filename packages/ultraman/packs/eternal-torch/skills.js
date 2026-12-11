@@ -2712,7 +2712,6 @@ export const skills = {
 	adquanneng: {
 		group: ["adquanneng_clear"],
 		trigger: { player: "useCard" },
-		direct: true,
 		filter(event, player) {
 			const used = player.getStorage("adquanneng_used", {});
 			return game.hasPlayer(current => {
@@ -2723,7 +2722,7 @@ export const skills = {
 				return false;
 			});
 		},
-		async content(event, trigger, player) {
+		async cost(event, trigger, player) {
 			const used = player.getStorage("adquanneng_used", {});
 			const result = await player
 				.chooseTarget("全能：是否令一名角色执行一项效果？", (card, player, target) => {
@@ -2735,6 +2734,7 @@ export const skills = {
 					return false;
 				})
 				.set("ai", target => {
+					const player = get.player();
 					if (get.attitude(player, target) <= 0) return 0;
 					const used = player.getStorage("adquanneng_used", {});
 					const pid = target.playerid;
@@ -2746,7 +2746,10 @@ export const skills = {
 					return num;
 				})
 				.forResult();
-			if (!result.bool || !result.targets?.length) return;
+			if (!result.bool || !result.targets?.length) {
+				event.result = { bool: false };
+				return;
+			}
 			const target = result.targets[0];
 			const pid = target.playerid;
 			const choiceMap = [
@@ -2760,28 +2763,38 @@ export const skills = {
 				if (key === "turnOver") return target.isTurnedOver() || target.isLinked();
 				return true;
 			});
-			if (!valid.length) return;
+			if (!valid.length) {
+				event.result = { bool: false };
+				return;
+			}
 			const control = await player
-				.chooseControl(valid.map(v => v[1]))
-				.set("prompt", `全能：令${get.translation(target)}执行一项`)
+				.chooseControl({ controls: valid.map(v => v[1]), prompt: `全能：令${get.translation(target)}执行一项` })
+				.set("target", target)
+				.set("valid", valid)
 				.set("ai", () => {
-					if (target === player && valid.some(v => v[0] === "draw")) return valid.findIndex(v => v[0] === "draw");
+					const { target, valid } = get.event();
+					if (target === get.player() && valid.some(v => v[0] === "draw")) return valid.findIndex(v => v[0] === "draw");
 					if (valid.some(v => v[0] === "turnOver")) return valid.findIndex(v => v[0] === "turnOver");
 					if (valid.some(v => v[0] === "recover")) return valid.findIndex(v => v[0] === "recover");
 					return 0;
 				})
 				.forResult();
 			const chosen = valid.find(v => v[1] === control.control);
-			if (!chosen) return;
-			player.logSkill("adquanneng", target);
+			event.result = { bool: !!chosen, targets: [target], cost_data: chosen?.[0] };
+		},
+		async content(event, trigger, player) {
+			const target = event.targets[0];
+			if (!target.isIn()) return;
+			const pid = target.playerid;
+			const chosen = event.cost_data;
 			game.playSkillBgm("ad");
 			const used2 = player.getStorage("adquanneng_used", {});
-			if (!Array.isArray(used2[chosen[0]])) used2[chosen[0]] = [];
-			used2[chosen[0]].push(pid);
+			if (!Array.isArray(used2[chosen])) used2[chosen] = [];
+			used2[chosen].push(pid);
 			player.setStorage("adquanneng_used", used2);
-			if (chosen[0] === "recover") await target.recover();
-			else if (chosen[0] === "draw") await target.draw(2);
-			else if (chosen[0] === "turnOver") {
+			if (chosen === "recover") await target.recover();
+			else if (chosen === "draw") await target.draw(2);
+			else if (chosen === "turnOver") {
 				if (target.isTurnedOver()) await target.turnOver();
 				if (target.isLinked()) await target.link();
 			}
@@ -2805,7 +2818,6 @@ export const skills = {
 		chargeSkill: Infinity,
 		group: ["adjinghua_get"],
 		enable: "phaseUse",
-		direct: true,
 		filter(event, player) {
 			return player.countCharge() >= 3;
 		},
@@ -2851,19 +2863,14 @@ export const skills = {
 			const value = this.getResetValue(target);
 			return value > 0 ? 30 + Math.min(value, 20) : 0;
 		},
+		filterTarget(card, player, target) {
+			return true;
+		},
+		selectTarget: 1,
 		async content(event, trigger, player) {
-			const targetResult = await player
-				.chooseTarget("净化：是否消耗3点蓄力点，令一名角色重置所有技能？", (card, from, target) => true)
-				.set("ai", target => lib.skill.adjinghua.getTargetScore(get.player(), target))
-				.forResult();
-			if (!targetResult.bool || !targetResult.targets?.length) {
-				delete player.getStat("skill").adjinghua;
-				return;
-			}
+			const target = event.targets[0];
+			if (!target?.isIn() || player.countCharge() < 3) return;
 			player.removeCharge(3);
-			player.logSkill("adjinghua", targetResult.targets[0]);
-			const target = targetResult.targets[0];
-			player.line(target);
 			const removeSkills = target.getSkills(null, false, false).filter(i => {
 				const info = get.info(i);
 				return !info || !info.charlotte;
@@ -2877,7 +2884,7 @@ export const skills = {
 			});
 			if (gainSkills.length) {
 				Object.keys(target.storage)
-					.filter(i => gainSkills.some(skill => i.startsWith(skill)))
+					.filter(i => gainSkills.some(skill => i === skill || i.startsWith(skill + "_")))
 					.forEach(storage => delete target.storage[storage]);
 				target.addSkill(gainSkills);
 				const suffixs = ["used", "round", "block", "blocker"];
@@ -2911,10 +2918,8 @@ export const skills = {
 		ai: {
 			order: 15,
 			result: {
-				player(player) {
-					const skill = lib.skill.adjinghua;
-					if (skill.getTargetScore(player, player) > 0) return 1;
-					return game.hasPlayer(target => skill.getTargetScore(player, target) > 0) ? 1 : 0;
+				player(player, target) {
+					return target ? lib.skill.adjinghua.getTargetScore(player, target) : 0;
 				},
 			},
 		},
@@ -3278,7 +3283,8 @@ export const skills = {
 				if (!bool || !target.isIn() || !player.isIn() || !player.canCompare(target)) break;
 				const goon = await player
 					.chooseBool(get.prompt("gychongquan", target))
-					.set("ai", () => get.attitude(player, target) < 0)
+					.set("target", target)
+					.set("ai", () => get.attitude(get.player(), get.event().target) < 0)
 					.forResult();
 				if (!goon?.bool) break;
 			}
@@ -3286,7 +3292,7 @@ export const skills = {
 		subSkill: {
 			compare: {
 				trigger: { player: ["compare", "compareFixing"], target: ["compare", "compareFixing"] },
-				direct: true,
+				locked: false,
 				filter(event, player, name) {
 					const ownCompare = event.name === "chooseToCompare" && event.player === player && event.getParent()?.name === "gychongquan";
 					if (ownCompare ? name !== "compareFixing" : name !== "compare") return false;
@@ -3297,27 +3303,41 @@ export const skills = {
 					const suit = get.suit(card, false);
 					return ["spade", "heart", "club", "diamond"].includes(suit) && player.countCards("he", card => get.suit(card, false) === suit && lib.filter.cardDiscardable(card, player, "gychongquan")) > 0;
 				},
-				async content(event, trigger, player) {
-					const key = trigger.player === player ? "num1" : trigger.target === player ? "num2" : null;
-					if (!key) return;
+				async cost(event, trigger, player) {
+					const key = trigger.player === player ? "num1" : "num2";
 					const card = key === "num1" ? trigger.card1 : trigger.card2;
-					const numBefore = trigger[key];
-					if (!card || !Number.isFinite(numBefore) || numBefore >= 13) return;
 					const suit = get.suit(card, false);
-					if (!["spade", "heart", "club", "diamond"].includes(suit)) return;
-					const max = Math.min(13 - numBefore, player.countCards("he", card => get.suit(card, false) === suit && lib.filter.cardDiscardable(card, player, "gychongquan")));
-					if (max < 1) return;
+					const max = Math.min(13 - trigger[key], player.countCards("he", card => get.suit(card, false) === suit && lib.filter.cardDiscardable(card, player, "gychongquan")));
+					if (max < 1) {
+						event.result = { bool: false };
+						return;
+					}
 					const other = key === "num1" ? trigger.num2 : trigger.num1;
-					const result = await player.chooseToDiscard("冲拳：弃置至多" + max + "张" + get.translation(suit) + "牌，增加等量拼点牌点数", "he", [1, max])
-						.set("filterCard", card => get.suit(card, false) === get.event().suit && lib.filter.cardDiscardable(card, get.player(), "gychongquan"))
+					event.result = await player.chooseToDiscard({
+						prompt: "冲拳：弃置至多" + max + "张" + get.translation(suit) + "牌，增加等量拼点牌点数",
+						position: "he",
+						selectCard: [1, max],
+						chooseonly: true,
+						filterCard(card, player) {
+							return get.suit(card, false) === get.event().suit && lib.filter.cardDiscardable(card, player, "gychongquan");
+						},
+						ai(card) {
+							return ui.selected.cards.length < get.event().needed ? 8 - get.value(card) : 0;
+						},
+					})
 						.set("suit", suit)
 						.set("needed", Number.isFinite(other) ? Math.min(13, other + 1) - trigger[key] : Math.min(13, trigger[key] + 2) - trigger[key])
-						.set("ai", card => ui.selected.cards.length < get.event().needed ? 8 - get.value(card) : 0)
 						.forResult();
-					if (!result?.bool || !result.cards?.length) return;
-					const num = Math.min(result.cards.length, Math.max(0, 13 - trigger[key]));
+				},
+				async content(event, trigger, player) {
+					const key = trigger.player === player ? "num1" : "num2";
+					const card = key === "num1" ? trigger.card1 : trigger.card2;
+					const suit = get.suit(card, false);
+					const cards = event.cards.filter(card => player.getCards("he").includes(card) && get.suit(card, false) === suit && lib.filter.cardDiscardable(card, player, "gychongquan")).slice(0, Math.max(0, 13 - trigger[key]));
+					if (!cards.length) return;
+					await player.discard(cards);
+					const num = Math.min(cards.length, Math.max(0, 13 - trigger[key]));
 					if (!num) return;
-					player.logSkill("gychongquan");
 					trigger[key] += num;
 					if (event.triggername === "compareFixing" && typeof trigger.result?.[key] === "number") trigger.result[key] = trigger[key];
 					game.log(player, "的拼点牌点数+" + num);
@@ -3417,10 +3437,9 @@ export const skills = {
 			},
 			backup(links, player) {
 				const name = links[0][2];
-				const skillInfo = lib.skill.ysgsmanyue;
 				return {
 					filterCard(card) {
-						return skillInfo.isDamageCard(card);
+						return lib.skill.ysgsmanyue.isDamageCard(card);
 					},
 					position: "he",
 					selectCard: 1,
@@ -3428,15 +3447,7 @@ export const skills = {
 					check(card) {
 						return 15 - get.value(card);
 					},
-					viewAs(cards) {
-						const card = cards[0];
-						return {
-							name,
-							suit: get.suit(card),
-							number: get.number(card),
-							storage: { ysgsmanyue: true },
-						};
-					},
+					viewAs: { name, storage: { ysgsmanyue: true } },
 					async onuse(result, player) {
 						player.logSkill("ysgsmanyue");
 					},
@@ -3452,7 +3463,7 @@ export const skills = {
 		mod: {
 			selectTarget(card, player, range) {
 				if (card.name !== "tao") return;
-				const event = _status.event;
+				const event = get.event();
 				if (event?.name !== "chooseToUse" || event.type !== "phase") return;
 				range[0] = 1;
 				range[1] = 1;
@@ -3467,7 +3478,7 @@ export const skills = {
 			cardRespondable(card) {
 				const skillInfo = lib.skill.ysgsmanyue;
 				if (!skillInfo.isDamageCard(card)) return;
-				const event = _status.event;
+				const event = get.event();
 				if (event?.skill === "ysgsmanyue_backup") return;
 				return false;
 			},
@@ -3988,12 +3999,13 @@ export const skills = {
 		async chooseTransform(player, target) {
 			const result = await player
 				.chooseBool(`${get.translation("ysgsganhua")}：是否将武将牌切换为日冕高斯？`)
-				.set("ai", () => lib.skill.ysgsganhua.shouldTransform(player, target))
+				.set("target", target)
+				.set("ai", () => lib.skill.ysgsganhua.shouldTransform(get.player(), get.event().target))
 				.forResult();
-			if (result?.bool) return this.switchToEclipse(player);
+			if (result?.bool) return this.switchToCorona(player);
 			return false;
 		},
-		async switchToEclipse(player) {
+		async switchToCorona(player) {
 			if (!player?.isAlive()) return false;
 			const oldNames = [player.name1, player.name2].filter(name => name && lib.character[name]);
 			if (!oldNames.includes("月神高斯") || oldNames.includes("日冕高斯") || !lib.character["日冕高斯"]) {
@@ -4021,13 +4033,13 @@ export const skills = {
 			player.$skill("日冕高斯", "legend", "fire");
 			return true;
 		},
-		trigger: { global: "recoverAfter", player: "phaseUseBegin" },
+		trigger: { global: "recoverAfter" },
+		group: "ysgsganhua_transform",
 		forced: true,
 		locked: false,
 		filter(event, player, triggername) {
 			const skillInfo = lib.skill.ysgsganhua;
 			if (!skillInfo.isMoonGauss(player)) return false;
-			if (triggername === "phaseUseBegin") return true;
 			if (event.source !== player || event.player === player) return false;
 			if (!event.num || event.num <= 0 || !event.player?.isAlive()) return false;
 			if (event.player === game.zhu || event.player.identity === "zhu" || event.player.isZhu) return false;
@@ -4040,10 +4052,6 @@ export const skills = {
 		},
 		async content(event, trigger, player) {
 			const skillInfo = lib.skill.ysgsganhua;
-			if (event.triggername === "phaseUseBegin") {
-				await skillInfo.chooseTransform(player);
-				return;
-			}
 			const target = trigger.player;
 			if (get.mode() !== "doudizhu") {
 				const plan = skillInfo.getJoinPlan(player, target);
@@ -4078,6 +4086,21 @@ export const skills = {
 				target.chat("但是我拒绝");
 			}
 			await skillInfo.chooseTransform(player, target);
+		},
+		subSkill: {
+			transform: {
+				trigger: { player: "phaseUseBegin" },
+				filter(event, player) {
+					return lib.skill.ysgsganhua.isMoonGauss(player);
+				},
+				prompt2: "将武将牌切换为日冕高斯",
+				check(event, player) {
+					return lib.skill.ysgsganhua.shouldTransform(player);
+				},
+				async content(event, trigger, player) {
+					await lib.skill.ysgsganhua.switchToCorona(player);
+				},
+			},
 		},
 	},
 	rmgsrimian: {
@@ -4525,20 +4548,23 @@ export const skills = {
 			backup: {},
 			store: {
 				trigger: { global: "roundStart" },
-				direct: true,
 				filter(event, player) {
-					return player.countCards("he") > 0;
+					return player.hasCards("he");
 				},
-				async content(event, trigger, player) {
-					const result = await player.chooseCard("气息：将任意张牌置于武将牌上", "he", [1, Infinity])
-						.set("allowChooseAll", true)
-						.set("ai", card => {
+				async cost(event, trigger, player) {
+					event.result = await player.chooseCard({
+						prompt: "气息：将任意张牌置于武将牌上",
+						position: "he",
+						selectCard: [1, Infinity],
+						allowChooseAll: true,
+						ai(card) {
 							const player = get.player();
 							return player.countCards("h") - ui.selected.cards.filter(c => get.position(c) === "h").length > 2 ? 7 - get.value(card, player) : 0;
-						}).forResult();
-					if (!result.bool || !result.cards?.length) return;
-					player.logSkill("mbysqixi");
-					const next = player.addToExpansion(result.cards, player, "give");
+						},
+					}).forResult();
+				},
+				async content(event, trigger, player) {
+					const next = player.addToExpansion(event.cards, player, "give");
 					next.gaintag.add("mbysqixi");
 					await next;
 				},
@@ -4602,7 +4628,8 @@ export const skills = {
 		},
 	},
 	mbysranshao: {
-		forced: true,
+		locked: true,
+		group: "mbysranshao_draw",
 		mod: {
 			cardnature(card, player) {
 				if (get.name(card, player) === "sha") return "fire";
@@ -4611,21 +4638,25 @@ export const skills = {
 				if (get.name(card, player) === "sha") return num + player.countMark("mbysjiban");
 			},
 		},
-		trigger: { source: "damageEnd" },
-		direct: true,
-		filter(event, player) {
-			return event.num > 0 && game.hasNature(event, "fire") && player.countMark("mbysjiban") > 0;
-		},
-		async content(event, trigger, player) {
-			const max = Math.min(player.countMark("mbysjiban"), game.countPlayer());
-			if (!max) return;
-			const result = await player.chooseTarget("燃烧：令至多" + max + "名角色各摸一张牌", [1, max])
-				.set("ai", target => get.attitude(get.player(), target))
-				.forResult();
-			if (!result.bool || !result.targets?.length) return;
-			const targets = result.targets.sortBySeat();
-			player.logSkill("mbysranshao", targets);
-			await game.asyncDraw(targets);
+		subSkill: {
+			draw: {
+				trigger: { source: "damageEnd" },
+				locked: false,
+				filter(event, player) {
+					return event.num > 0 && game.hasNature(event, "fire") && player.countMark("mbysjiban") > 0 && game.countPlayer() > 0;
+				},
+				async cost(event, trigger, player) {
+					const max = Math.min(player.countMark("mbysjiban"), game.countPlayer());
+					event.result = await player.chooseTarget({
+						prompt: "燃烧：令至多" + max + "名角色各摸一张牌",
+						selectTarget: [1, max],
+						ai: target => get.attitude(get.player(), target),
+					}).forResult();
+				},
+				async content(event, trigger, player) {
+					await game.asyncDraw(event.targets.sortBySeat());
+				},
+			},
 		},
 	},
 };
