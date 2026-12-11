@@ -157,8 +157,9 @@ const get = {
 	number(card) {
 		return card?.number;
 	},
-	autoViewAs(card) {
-		return { ...card, isVCard: true };
+	autoViewAs(card, cards) {
+		const material = cards?.length === 1 ? cards[0] : {};
+		return { suit: material.suit, number: material.number, ...card, ...(cards ? { cards } : {}), isVCard: true };
 	},
 	value() {
 		return 5;
@@ -427,7 +428,7 @@ function makePlayer(options = {}) {
 				source: undefined,
 				ai: undefined,
 				set(key, value) {
-					if (key === "source" || key === "ai") this[key] = value;
+					if (key === "source" || key === "ai" || key === "target") this[key] = value;
 					return this;
 				},
 				getParent() {
@@ -611,7 +612,7 @@ await check("满月：合法时机只提供对应转化牌", () => {
 	assert(skills.ysgsmanyue.hiddenCard(player, "wuxie"), "hiddenCard 支持无懈");
 	assert(!skills.ysgsmanyue.hiddenCard(player, "sha"), "hiddenCard 不声明杀");
 	const backup = skills.ysgsmanyue.chooseButton.backup([["基本", "", "shan"]], player);
-	const virtual = backup.viewAs([sha]);
+	const virtual = get.autoViewAs(backup.viewAs, [sha]);
 	equal(virtual.name, "shan", "backup viewAs 牌名");
 	equal(virtual.suit, "spade", "backup viewAs 花色");
 	equal(virtual.number, 7, "backup viewAs 点数");
@@ -824,19 +825,20 @@ await check("感化：出牌阶段开始可主动变身，不询问其他角色"
 	const target = makePlayer({ name: "迪迦", skills: [], choices: [true] });
 	game.players = [source, target];
 	const trigger = { name: "phaseUse", player: source };
-	assert(skills.ysgsganhua.filter(trigger, source, "phaseUseBegin"), "出牌阶段开始时【感化】应可触发");
-	await skills.ysgsganhua.content({ triggername: "phaseUseBegin" }, trigger, source);
+	const transform = skills.ysgsganhua.subSkill.transform;
+	assert(transform.filter(trigger, source), "出牌阶段开始时【感化】应可触发");
+	if ((await source.chooseBool("变身").forResult()).bool) await transform.content({}, trigger, source);
 	equal(source.name1, "日冕高斯", "主动选择后应切换为日冕高斯");
 	assert(source.skills.includes("rmgsrimian"), "变身后应获得日冕");
 	assert(!source.skills.includes("ysgsmanyue") && !source.skills.includes("ysgsganhua"), "变身后应移除满月与感化");
 	equal(JSON.stringify(source.skillAnims), JSON.stringify([["日冕高斯", "legend", "fire"]]), "主动变身应播放变身动画");
 	equal(target.choices.length, 1, "主动变身不得询问其他角色");
 	equal(target.chats.length, 0, "主动变身不得触发阵营发言");
-	assert(!skills.ysgsganhua.filter(trigger, source, "phaseUseBegin"), "变身后不再满足感化触发条件");
+	assert(!transform.filter(trigger, source), "变身后不再满足感化触发条件");
 
 	const decliner = makePlayer({ name: "月神高斯", skills: ["ysgsmanyue", "ysgsganhua"], choices: [false] });
 	game.players = [decliner];
-	await skills.ysgsganhua.content({ triggername: "phaseUseBegin" }, { name: "phaseUse", player: decliner }, decliner);
+	if ((await decliner.chooseBool("变身").forResult()).bool) await transform.content({}, { name: "phaseUse", player: decliner }, decliner);
 	equal(decliner.name1, "月神高斯", "选择不变身应保持月神高斯");
 	assert(decliner.skills.includes("ysgsmanyue") && decliner.skills.includes("ysgsganhua"), "选择不变身应保留满月与感化");
 	equal(decliner.skillAnims.length, 0, "选择不变身不应播放动画");
@@ -1956,7 +1958,7 @@ await check("日冕：准备阶段从牌堆获得四花色各一张", async () =
 		equal(prepare.filter({ name: "phaseZhunbeiBegin" }, noSkill), false, "没有日冕不触发");
 		const moon = makePlayer({ name: "月神高斯", skills: ["ysgsmanyue", "ysgsganhua"], hand: [sha, tao, tao] });
 		assert(!moon.skills.includes("rmgsrimian"), "变身前的月神没有日冕");
-		await shared.switchToEclipse(moon);
+		await shared.switchToCorona(moon);
 		equal(moon.name1, "日冕高斯", "变身应切换为日冕高斯");
 		assert(moon.skills.includes("rmgsrimian"), "变身后应获得日冕");
 		ui.cardPile = { childNodes: [makeCard("shan", "club", 11, "basic", { respondShan: 1 })] };
@@ -2080,7 +2082,7 @@ await check("日冕牌面标记：技能获得、失去与月神变身日冕后�
 	const moon = makePlayer({ name: "月神高斯", skills: ["ysgsmanyue", "ysgsganhua"], hand: [heart, spade] });
 	game.players = [moon];
 	assert(!heart.gaintag.some(tag => tag.startsWith("rmgsrimian_mark_")), "变身前的月神不应有日冕标记");
-	await shared.switchToEclipse(moon);
+	await shared.switchToCorona(moon);
 	assert(moon.skills.includes("rmgsrimian"), "变身后应获得日冕");
 	assert(heart.hasGaintag("rmgsrimian_mark_red") && heart.hasGaintag("rmgsrimian_mark_heart"), "变身时红桃牌应立即标记");
 	assert(spade.hasGaintag("rmgsrimian_mark_black") && spade.hasGaintag("rmgsrimian_mark_spade"), "变身时黑桃牌应立即标记");
@@ -2175,7 +2177,7 @@ await check("日冕开局：本体直接发牌结束后、首个行动前补上�
 	const moonHeart = makeCard("tao", "heart", 7, "basic", { recover: 1 });
 	const moon = makePlayer({ name: "月神高斯", skills: ["ysgsmanyue", "ysgsganhua"], hand: [moonHeart] });
 	game.players = [moon];
-	await skills.ysgsganhua.switchToEclipse(moon);
+	await skills.ysgsganhua.switchToCorona(moon);
 	assert(moonHeart.hasGaintag("rmgsrimian_mark_red") && moonHeart.hasGaintag("rmgsrimian_mark_heart"), "月神变身日冕后应立即标记");
 	await moon.removeSkills("rmgsrimian");
 	assert(!moonHeart.gaintag.some(tag => tag.startsWith("rmgsrimian_mark_")), "失去日冕后应清理标记");
