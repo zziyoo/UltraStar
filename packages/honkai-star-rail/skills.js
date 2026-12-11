@@ -1,48 +1,5 @@
 ﻿import { lib, game, ui, get, ai, _status } from "../../../../noname.js";
 
-function findIka(owner) {
-	return game.players.find(current => current.name === "小伊卡" && current._trueMe === owner);
-}
-
-function isIkaActive(ika) {
-	return !!ika && game.players.includes(ika) && ika.isIn() && !ika.storage.xyka_resting;
-}
-
-function getDawnEntries(player) {
-	return player.storage.fjfuxiao_yuguotianqing ?? [];
-}
-
-function setDawnEntries(player, entries) {
-	game.broadcastAll((current, list) => {
-		current.storage.fjfuxiao_yuguotianqing = list;
-	}, player, entries);
-	player.syncStorage("fjfuxiao_yuguotianqing");
-	if (entries.length) player.markSkill("fjfuxiao_yuguotianqing");
-}
-
-function hasDawn(player, owner) {
-	return !!owner && getDawnEntries(player).some(entry => entry.owner === owner.playerid && entry.turns > 0);
-}
-
-function ikaHealTargets(player) {
-	const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
-	return game.filterPlayer(current => current !== player && changed.some(evt => evt.player === current));
-}
-
-function canIkaAttack(ika, event) {
-	const owner = ika._trueMe;
-	if (!isIkaActive(ika) || !owner?.isIn() || !hasDawn(ika, owner) || !ika.hasSkill("xykapoai") || !owner.countMark("fjqiqing")) return false;
-	if (event.player !== owner || !event.skill || event.type === "global") return false;
-	const skill = event.sourceSkill || get.sourceSkillFor(event.skill) || event.skill;
-	if (skill === "fjqiqing" || skill.startsWith("fjqiqing_") || event.skill.startsWith("fjqiqing_") || event.skill.startsWith("fjfuxiao_yuguotianqing")) return false;
-	if (event.name === "logSkill") {
-		const logged = event.log_event;
-		const active = logged?.name === "useSkill" ? logged : logged?.getParent("useSkill");
-		if (active && active.player === owner && active.skill === event.skill) return false;
-	}
-	return game.hasPlayer(current => current !== ika);
-}
-
 export const skills = {
 	lyshishang: {
 		audio: ["ext:奥特之星/assets/audio/shishang"],
@@ -1299,10 +1256,10 @@ export const skills = {
 				forced: true,
 				priority: 20,
 				filter(event, player) {
-					return (event.name !== "phase" || game.phaseNumber === 0) && !findIka(player);
+					return (event.name !== "phase" || game.phaseNumber === 0) && !game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
 				},
 				async content(event, trigger, player) {
-					if (findIka(player)) return;
+					if (game.players.find(current => current.name === "小伊卡" && current._trueMe === player)) return;
 					const ika = await game.addPlayerOL(player, "小伊卡", null, true, { animate: false });
 					if (!ika) return;
 					game.broadcastAll((summon, owner) => {
@@ -1324,11 +1281,11 @@ export const skills = {
 				trigger: { player: "phaseZhunbeiBegin" },
 				forced: true,
 				filter(event, player) {
-					const ika = findIka(player);
+					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
 					return !!ika && ika.storage.xyka_resting;
 				},
 				async content(event, trigger, player) {
-					const ika = findIka(player);
+					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
 					if (!ika || !ika.storage.xyka_resting) return;
 					game.broadcastAll(summon => {
 						summon.storage.xyka_resting = false;
@@ -1360,8 +1317,8 @@ export const skills = {
 			order: 9,
 			result: {
 				player(player) {
-					const ika = findIka(player);
-					return isIkaActive(ika) && hasDawn(ika, player) && ika.hasSkill("xykapoai") && player.countMark("fjqiqing") && game.hasPlayer(target => target !== ika && get.damageEffect(target, ika, player) > 0) ? 1 : 0;
+					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
+					return (ika && game.players.includes(ika) && ika.isIn() && !ika.storage.xyka_resting) && (player && (ika.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === player.playerid && entry.turns > 0)) && ika.hasSkill("xykapoai") && player.countMark("fjqiqing") && game.hasPlayer(target => target !== ika && get.damageEffect(target, ika, player) > 0) ? 1 : 0;
 				},
 				target(player, target) { return target.isDamaged() ? get.recoverEffect(target, player, target) : 0; },
 			},
@@ -1371,7 +1328,7 @@ export const skills = {
 		enable: "phaseUse",
 		usable: 1,
 		filter(event, player) {
-			return !hasDawn(player, player) && game.hasPlayer(target => target.name !== "小伊卡");
+			return !(player && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === player.playerid && entry.turns > 0)) && game.hasPlayer(target => target.name !== "小伊卡");
 		},
 		filterTarget(card, player, target) {
 			return target.name !== "小伊卡";
@@ -1381,11 +1338,15 @@ export const skills = {
 		multitarget: true,
 		async content(event, trigger, player) {
 			const targets = event.targets.filter(target => target.isIn());
-			const ika = findIka(player);
+			const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
 			const recipients = Array.from(new Set([...targets, player, ...(ika ? [ika] : [])]));
 			for (const current of recipients) {
-				const entries = getDawnEntries(current).filter(entry => entry.owner !== player.playerid);
-				setDawnEntries(current, [...entries, { owner: player.playerid, turns: 3, hp: false }]);
+				const entries = (current.storage.fjfuxiao_yuguotianqing ?? []).filter(entry => entry.owner !== player.playerid);
+				game.broadcastAll((recipient, list) => {
+					recipient.storage.fjfuxiao_yuguotianqing = list;
+				}, current, [...entries, { owner: player.playerid, turns: 3, hp: false }]);
+				current.syncStorage("fjfuxiao_yuguotianqing");
+				current.markSkill("fjfuxiao_yuguotianqing");
 				current.addSkill("fjfuxiao_yuguotianqing");
 			}
 			player.disableSkill("fjfuxiao_yuguotianqing", "fjfuxiao");
@@ -1394,7 +1355,12 @@ export const skills = {
 				const gain = target.gainMaxHp(1);
 				await gain;
 				if (gain.changedMaxHp > 0) {
-					setDawnEntries(target, getDawnEntries(target).map(entry => entry.owner === player.playerid ? { ...entry, hp: true } : entry));
+					const entries = (target.storage.fjfuxiao_yuguotianqing ?? []).map(entry => entry.owner === player.playerid ? { ...entry, hp: true } : entry);
+					game.broadcastAll((recipient, list) => {
+						recipient.storage.fjfuxiao_yuguotianqing = list;
+					}, target, entries);
+					target.syncStorage("fjfuxiao_yuguotianqing");
+					if (entries.length) target.markSkill("fjfuxiao_yuguotianqing");
 				}
 				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
 			}
@@ -1416,7 +1382,7 @@ export const skills = {
 				intro: {
 					name: "雨过天晴",
 					content(storage, player) {
-						const entries = getDawnEntries(player);
+						const entries = (player.storage.fjfuxiao_yuguotianqing ?? []);
 						return entries.map(entry => {
 							const owner = game.players.concat(game.dead).find(current => current.playerid === entry.owner);
 							return (owner ? get.translation(owner) + "：" : "") + "剩余" + entry.turns + "个回合" + (entry.hp ? "，体力上限+1" : "");
@@ -1425,16 +1391,27 @@ export const skills = {
 				},
 				trigger: { global: ["phaseBefore", "logSkill", "useSkillAfter", "dieAfter"], player: "xykamuyuRecoverAfter" },
 				filter(event, player, name) {
-					if (name === "dieAfter" && event.player === player) return getDawnEntries(player).length > 0;
-					if (name === "phaseBefore" || name === "dieAfter") return getDawnEntries(player).some(entry => entry.owner === event.player.playerid);
-					if (name === "xykamuyuRecoverAfter") return isIkaActive(player) && hasDawn(player, player._trueMe);
-					return player.name === "小伊卡" && canIkaAttack(player, event);
+					if (name === "dieAfter" && event.player === player) return (player.storage.fjfuxiao_yuguotianqing ?? []).length > 0;
+					if (name === "phaseBefore" || name === "dieAfter") return (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === event.player.playerid);
+					if (name === "xykamuyuRecoverAfter") return (player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) && (player._trueMe && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === player._trueMe.playerid && entry.turns > 0));
+					if (player.name !== "小伊卡") return false;
+					const owner = player._trueMe;
+					if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) || !owner?.isIn() || !(owner && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === owner.playerid && entry.turns > 0)) || !player.hasSkill("xykapoai") || !owner.countMark("fjqiqing")) return false;
+					if (event.player !== owner || !event.skill || event.type === "global") return false;
+					const skill = event.sourceSkill || get.sourceSkillFor(event.skill) || event.skill;
+					if (skill === "fjqiqing" || skill.startsWith("fjqiqing_") || event.skill.startsWith("fjqiqing_") || event.skill.startsWith("fjfuxiao_yuguotianqing")) return false;
+					if (event.name === "logSkill") {
+						const logged = event.log_event;
+						const active = logged?.name === "useSkill" ? logged : logged?.getParent("useSkill");
+						if (active && active.player === owner && active.skill === event.skill) return false;
+					}
+					return game.hasPlayer(current => current !== player);
 				},
 				async content(event, trigger, player) {
 					if (event.triggername === "phaseBefore" || event.triggername === "dieAfter") {
 						const expired = [];
 						const remaining = [];
-						for (const entry of getDawnEntries(player)) {
+						for (const entry of (player.storage.fjfuxiao_yuguotianqing ?? [])) {
 							if (entry.owner !== trigger.player.playerid && !(event.triggername === "dieAfter" && trigger.player === player)) {
 								remaining.push(entry);
 								continue;
@@ -1442,7 +1419,11 @@ export const skills = {
 							if (event.triggername === "dieAfter" || entry.turns <= 1) expired.push(entry);
 							else remaining.push({ ...entry, turns: entry.turns - 1 });
 						}
-						setDawnEntries(player, remaining);
+						game.broadcastAll((recipient, list) => {
+							recipient.storage.fjfuxiao_yuguotianqing = list;
+						}, player, remaining);
+						player.syncStorage("fjfuxiao_yuguotianqing");
+						if (remaining.length) player.markSkill("fjfuxiao_yuguotianqing");
 						if (expired.some(entry => entry.owner === player.playerid)) player.enableSkill("fjfuxiao_yuguotianqing");
 						if (!remaining.length) player.removeSkill("fjfuxiao_yuguotianqing");
 						if (event.triggername === "phaseBefore" && player.isAlive()) {
@@ -1458,14 +1439,14 @@ export const skills = {
 						}
 						return;
 					}
-					if (!canIkaAttack(player, trigger)) return;
+					if (!lib.skill.fjfuxiao_yuguotianqing.filter(trigger, player, event.triggername)) return;
 					const owner = player._trueMe;
 					const limit = Math.max(1, Math.floor(owner.countMark("fjqiqing") / 2));
 					if (player.isUnderControl()) game.swapPlayerAuto(player);
 					const result = await player.chooseTarget("破霭：移除风堇一半的“虹”标记，令至多" + limit + "名其他角色各受到1点伤害", [1, Math.min(limit, game.countPlayer(current => current !== player))], (card, current, target) => current !== target)
 						.set("ai", target => get.damageEffect(target, get.player(), get.player()))
 						.forResult();
-					if (result.bool && result.targets?.length && isIkaActive(player) && player.hasSkill("xykapoai") && owner.isIn() && owner.countMark("fjqiqing")) {
+					if (result.bool && result.targets?.length && (player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) && player.hasSkill("xykapoai") && owner.isIn() && owner.countMark("fjqiqing")) {
 						await player.useSkill({ skill: "xykapoai", targets: result.targets, cards: [] });
 					}
 				},
@@ -1475,10 +1456,13 @@ export const skills = {
 	xykamuyu: {
 		trigger: { global: "phaseEnd" },
 		filter(event, player) {
-			return isIkaActive(player) && ikaHealTargets(player).length > 0;
+			if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) return false;
+			const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
+			return game.hasPlayer(current => current !== player && changed.some(evt => evt.player === current));
 		},
 		async cost(event, trigger, player) {
-			const targets = ikaHealTargets(player);
+			const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
+			const targets = game.filterPlayer(current => current !== player && changed.some(evt => evt.player === current));
 			event.result = await player.chooseTarget("沐雨：令本回合体力值减少过的其他角色各回复1点体力，然后你失去1点体力", [1, targets.length], (card, current, target) => get.event().eligible.includes(target))
 				.set("eligible", targets)
 				.set("allowChooseAll", true)
@@ -1497,7 +1481,7 @@ export const skills = {
 				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
 			}
 			await event.trigger("xykamuyuRecoverAfter");
-			if (isIkaActive(player)) await player.loseHp(1);
+			if ((player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) await player.loseHp(1);
 		},
 		ai: { threaten: 2 },
 	},
@@ -1505,7 +1489,7 @@ export const skills = {
 		multitarget: true,
 		async content(event, trigger, player) {
 			const owner = player._trueMe;
-			if (!isIkaActive(player) || !owner?.isIn() || !owner.countMark("fjqiqing")) return;
+			if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) || !owner?.isIn() || !owner.countMark("fjqiqing")) return;
 			const count = Math.max(1, Math.floor(owner.countMark("fjqiqing") / 2));
 			const targets = event.targets.filter(target => target !== player && target.isIn()).slice(0, count);
 			if (!targets.length) return;
@@ -1521,7 +1505,7 @@ export const skills = {
 		priority: 15,
 		forceDie: true,
 		filter(event, player, name) {
-			if (player.name !== "小伊卡" || !player._trueMe || !isIkaActive(player)) return false;
+			if (player.name !== "小伊卡" || !player._trueMe || !(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) return false;
 			return name === "phaseUseBefore" || player._trueMe.isAlive();
 		},
 		async content(event, trigger, player) {
