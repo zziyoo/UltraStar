@@ -270,11 +270,12 @@ export const skills = {
 				.chooseTarget({
 					prompt: get.prompt(event.skill),
 					prompt2: "令其摸一张牌并对其发动【斩刃】",
-					filterTarget: (card, player, target) => target === triggerTarget,
+					filterTarget: (card, player, target) => target === get.event().triggerTarget,
 				})
+				.set("triggerTarget", triggerTarget)
 				.set("ai", target => {
-					if (target !== triggerTarget) return 0;
-					return lib.skill.sjyuzhi.getAiScore(player, target);
+					if (target !== get.event().triggerTarget) return 0;
+					return lib.skill.sjyuzhi.getAiScore(get.player(), target);
 				})
 				.forResult();
 			if (!result?.bool) {
@@ -285,10 +286,11 @@ export const skills = {
 		},
 		async content(event, trigger, player) {
 			const target = event.targets[0];
-			if (!target.storage) target.storage = {};
+			if (!target?.isIn()) return;
 			target.storage.sjyuzhi_executing = true;
 			try {
 				await target.draw(1);
+				if (!player.isIn() || !target.isIn() || !target.hasCards("h")) return;
 				const next = game.createEvent("sjzhanren_trigger", false);
 				next.player = player;
 				next.target = target;
