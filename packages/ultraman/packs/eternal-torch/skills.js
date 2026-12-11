@@ -45,7 +45,6 @@ export const skills = {
 	},
 	nksslingyu: {
 		usable: 1,
-		direct: true,
 		locked: false,
 		enable: "phaseUse",
 		multiline: true,
@@ -65,7 +64,6 @@ export const skills = {
 				target.addSkill("nksslingyu_meita_damage");
 			}
 			player.addTempSkill("nksslingyu_unlimited");
-			player.logSkill("nksslingyu");
 			game.log(player, "令", event.targets, "获得了“美塔”标记");
 		},
 		ai: {
@@ -1496,15 +1494,10 @@ export const skills = {
 			}
 			const choices = ["基本牌", "锦囊牌", "cancel2"];
 			const result = await player
-				.chooseControl(choices)
-				.set("prompt", "是否发动【奇迹】")
-				.set("ai", () => {
-					if (Math.random() > 0.5) return "基本牌";
-					if (Math.random() <= 0.5) return "锦囊牌";
-				})
+				.chooseControl({ controls: choices, prompt: "是否发动【奇迹】", ai: () => Math.random() > 0.5 ? "基本牌" : "锦囊牌" })
 				.set("card", card)
 				.forResult();
-			if (result.control === "cancel2") {
+			if (!choices.includes(result.control) || result.control === "cancel2") {
 				event.result = { bool: false };
 				return;
 			}
@@ -1527,7 +1520,7 @@ export const skills = {
 				trigger.all_excluded = true;
 				game.log(player, "猜对了", get.translation(card), "的类型");
 				const cardName = get.translation(card);
-				const canDiscard4 = player.countCards("he") >= 4;
+				const canDiscard4 = player.countCards("he", card => lib.filter.cardDiscardable(card, player, "dnqiji")) >= 4 && game.hasPlayer(target => target !== player && target.isIn());
 				const choices = ["使用" + cardName + "", "回复体力并摸牌"];
 				if (canDiscard4) {
 					choices.push("移除角色");
@@ -1550,31 +1543,11 @@ export const skills = {
 				const actualCards = (trigger.cards || []).filter(card => get.position(card, true) === "o");
 				if (result2.control === "使用" + cardName + "") {
 					const actualCard = get.autoViewAs({ name: card.name, nature: card.nature, isCard: card.isCard }, actualCards);
-					const cardObj = card.name;
-					const selectTarget = lib.filter.selectTarget({ name: cardObj }, player, _status.event);
 					player.addTempSkill("dnqiji_directHit", "useCardAfter");
-					if (selectTarget && selectTarget[0] > 0) {
-						const targetResult = await player
-							.chooseTarget("奇迹：选择" + cardName + "的目标", (card, player, target) => {
-								return lib.filter.filterTarget({ name: cardObj }, player, target);
-							})
-							.set("ai", target => {
-								return get.effect(target, { name: cardObj }, player, player);
-							})
-							.set("forced", true)
-							.forResult();
-						if (targetResult.targets?.length > 0) {
-							await player.useCard(actualCard, actualCards, targetResult.targets);
-						}
-					} else {
-						const autoTargets = game.filterPlayer(target => {
-							return lib.filter.filterTarget({ name: cardObj }, player, target);
-						});
-						if (autoTargets.length > 0) {
-							await player.useCard(actualCard, actualCards, autoTargets);
-						} else {
-							await player.useCard({ card: actualCard, cards: actualCards, targets: [] });
-						}
+					try {
+						await player.chooseUseTarget({ card: actualCard, cards: actualCards, forced: true, prompt: "奇迹：选择" + cardName + "的目标" });
+					} finally {
+						player.removeSkill("dnqiji_directHit");
 					}
 				} else if (result2.control === "回复体力并摸牌") {
 					await player.recover(1);
@@ -1586,8 +1559,8 @@ export const skills = {
 							selectCard: 4,
 							forced: true,
 							prompt: "奇迹：请弃置四张牌",
-							filterCard(card) {
-								return true;
+							filterCard(card, player) {
+								return lib.filter.cardDiscardable(card, player, "dnqiji");
 							},
 						})
 						.set("ai", card => {
@@ -1601,7 +1574,7 @@ export const skills = {
 								return target !== player && target.isIn();
 							})
 							.set("ai", target => {
-								return -get.attitude(player, target);
+								return -get.attitude(get.player(), target);
 							})
 							.set("forced", true)
 							.forResult();
