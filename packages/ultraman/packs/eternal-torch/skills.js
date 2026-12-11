@@ -4089,7 +4089,7 @@ export const skills = {
 			content(storage) {
 				const suits = storage ?? [];
 				const labels = { heart: "♥红桃", diamond: "♦方块", spade: "♠黑桃", club: "♣梅花" };
-				return "本回合已使用的花色（" + suits.length + "/4）：" + (suits.length ? suits.map(suit => labels[suit]).join("、") : "无");
+				return "本回合已使用的花色：" + (suits.length ? suits.map(suit => labels[suit]).join("、") : "无");
 			},
 			markcount(storage) {
 				return storage?.length ?? 0;
