@@ -321,27 +321,31 @@ export const skills = {
 			const target = trigger.player;
 			const result = await player
 				.chooseButtonTarget({
-					createDialog: [`是否对${get.translation(target)}发动【颂诗】？选择一张"律偿"牌交给其`, lvchang, "hidden"],
+					createDialog: [`是否对${get.translation(target)}发动【颂诗】？选择一张“律偿”牌交给其`, lvchang, "hidden"],
 					selectButton: 1,
 					selectTarget: 0,
 					filterTarget: () => false,
 					canHidden: true,
 					ai2: () => 1,
 					ai1(button) {
+						const player = get.player();
+						const target = get.event().targetPlayer;
 						const att = get.attitude(player, target);
 						if (att <= 0) return -100;
 						return get.value(button.link, target);
 					},
 				})
+				.set("targetPlayer", target)
 				.forResult();
 			event.result = {
 				bool: result.bool && result.links?.length > 0,
-				cost_data: { selectedCard: result.links?.[0], target },
+				targets: [target],
+				cards: result.links ?? [],
 			};
 		},
 		async content(event, trigger, player) {
-			const { selectedCard, target } = event.cost_data;
-			player.logSkill("ffsongshi", target);
+			const selectedCard = event.cards[0], target = event.targets[0];
+			if (!target?.isIn() || !player.getExpansions("ffshenpan_lvchang").includes(selectedCard)) return;
 			game.playSkillBgm("ffsongshi");
 			const next = target.gain(selectedCard, player, "giveAuto");
 			next.gaintag.add("ffsongshi_lvchang");
@@ -1067,7 +1071,7 @@ export const skills = {
 			const y = Math.ceil(currentMarks / 2);
 			const choiceList = ["极恶技·闪：你使用前" + x + "张牌无次数限制", "极恶技·灭：对一名角色造成" + y + "点伤害并摸" + x + "张牌"];
 			const controlResult = await player
-				.chooseControl("极恶技·闪", "极恶技·灭", "取消")
+				.chooseControl({ controls: ["极恶技·闪", "极恶技·灭", "取消"] })
 				.set("ai", () => {
 					const player = get.player();
 					const marks = player.countMark("skkjimie_liexi");
@@ -1117,9 +1121,11 @@ export const skills = {
 					if (damage > 0) {
 						const targetResult = await player
 							.chooseTarget(true, "选择一名其他角色造成" + damage + "点伤害", (card, player, target) => {
-								return target != player;
+								return target !== player;
 							})
+							.set("damage", damage)
 							.set("ai", target => {
+								const player = get.player(), damage = get.event().damage;
 								if (target === player || !target.isIn()) return -Infinity;
 								const effect = get.damageEffect(target, player, player);
 								if (effect <= 0) return effect * damage;
@@ -1130,7 +1136,7 @@ export const skills = {
 						await player.draw(mieCount);
 						if (targetResult.targets?.length > 0) {
 							const target = targetResult.targets[0];
-							await target.damage(damage);
+							if (target.isIn() && player.isIn()) await target.damage({ num: damage, source: player, nocard: true });
 							game.log(player, "对", target, "造成了", damage, "点伤害");
 						}
 					}
