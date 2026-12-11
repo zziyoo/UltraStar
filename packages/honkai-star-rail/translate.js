@@ -35,7 +35,6 @@ export const translate = {
 	fjrunze_info: "出牌阶段限一次，你可以令任意名角色各回复1点体力。",
 	fjfuxiao: "拂晓",
 	fjfuxiao_info: `出牌阶段限一次，你可以令任意名除小伊卡外的角色各增加1点体力上限并回复1点体力，然后此技能失效三个回合。此期间内，你发动除${get.poptip("fjqiqing")}外的技能结算结束后，小伊卡可以发动${get.poptip("xykapoai")}；小伊卡发动${get.poptip("xykamuyu")}后，其选择的目标各额外回复1点体力。此技能重新生效时，因此增加体力上限的角色各失去1点体力上限。`,
-	fjfuxiao_yuguotianqing: "雨过天晴",
 	xykamuyu: "沐雨",
 	xykamuyu_info: "任意角色回合结束时，你可以令任意名本回合体力值减少过的其他角色各回复1点体力，然后你失去1点体力。",
 	xykapoai: "破霭",
@@ -52,5 +51,5 @@ export const translate = {
 	slyinbi: "荫蔽",
 	slyinbi_info: "当一名除死龙外的角色受到致命伤害后，你可以令此伤害减少Y点（Y为此伤害值-其体力值+1），然后你受到此伤害来源的5Y点伤害。",
 	slhuiyi: "晦翼",
-	slhuiyi_info: "锁定技，当你死亡时，你进入休整状态；你的三个回合结束后，你死亡。若遐蝶死亡，你死亡。",
+	slhuiyi_info: "锁定技，当你死亡时，若你的体力上限大于0，你改为进入休整状态。你结束休整后的第三个回合结束时，你死亡。遐蝶死亡后，你移出游戏。",
 };
