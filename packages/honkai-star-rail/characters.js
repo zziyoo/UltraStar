@@ -63,6 +63,14 @@ export const characters = {
 		img: "extension/奥特之星/assets/image/遐蝶.jpg",
 		dieAudios: ["ext:奥特之星/assets/audio/dieaudio/遐蝶.mp3"],
 	},
+	风堇: {
+		sex: "female",
+		group: "shen",
+		hp: 6,
+		skills: ["fjqiqing", "fjrunze", "fjfuxiao"],
+		names: "null|雅辛忒丝",
+		img: "extension/奥特之星/assets/image/风堇.jpg",
+	},
 	黄泉: {
 		sex: "female",
 		group: "shen",

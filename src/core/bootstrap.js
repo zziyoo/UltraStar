@@ -160,6 +160,11 @@ export function precontent() {
 			lib.character["死龙"].isAiForbidden = true;
 			lib.translate["死龙"] = "死龙";
 
+			lib.character["小伊卡"] = ["none", "shen", 3, ["xykamuyu", "xykapoai", "xykaqiyu"], ["ext:奥特之星/assets/image/小伊卡.jpg"]];
+			lib.character["小伊卡"].isHiddenBoss = true;
+			lib.character["小伊卡"].isAiForbidden = true;
+			lib.translate["小伊卡"] = "小伊卡";
+
 			lib.namePrefix = lib.namePrefix || new Map();
 			lib.namePrefix.set("闪耀", { color: "#ffd700", nature: "glodenmm" });
 			lib.namePrefix.set("黑暗", { color: "#000000", nature: "blackmm" });
