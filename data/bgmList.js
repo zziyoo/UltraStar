@@ -5,7 +5,6 @@ export default {
 	atzfzhenli: ["zhenli.mp3"],
 	zgnxiezou: ["xiezou.mp3"],
 	fuxiao: ["拂晓.mp3"],
-	拂晓: ["拂晓.mp3"],
 	sydj: ["shanyaodijia.mp3"],
 	djsj: ["djsj1.mp3", "djsj2.mp3"],
 	hadj: ["heiandijia.mp3"],

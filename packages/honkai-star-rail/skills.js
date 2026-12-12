@@ -2185,7 +2185,7 @@ export const skills = {
 		multitarget: true,
 		async content(event, trigger, player) {
 			const targets = event.targets.filter(target => target.isIn());
-			game.playSkillBgm("拂晓");
+			game.playSkillBgm("fuxiao");
 			player.$skill("拂晓", "legend", "wood");
 			const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
 			const recipients = Array.from(new Set([...targets, player, ...(ika ? [ika] : [])]));
