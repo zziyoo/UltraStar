@@ -729,6 +729,8 @@ export function normalizeRun(raw, options = {}) {
 		// v13：Boss 战胜利惩罚的待处理项（玩家自选）。旧档（v12 及更早）没有这个字段时按「不欠惩罚」补齐——
 		// 那时随机惩罚在结算这一刻就已经兑现完了，绝不能在读档时补一笔出来，否则等于让玩家多失去一次
 		pendingBossPenalty: normalizePendingBossPenalty(raw.pendingBossPenalty),
+		// 闯关战败且货币不足时，等玩家选择一次惩罚。旧档缺字段时不追扣。
+		pendingDefeatPenalty: mode === RUN_MODE.challenge && !currentBattle && raw.pendingDefeatPenalty === true,
 		collection: normalizeCollection(raw.collection),
 		curios,
 		// v6：奇物品质升级。旧档（v5 及更早）没有这个字段时按空表补齐 = 全部停在初始品质
@@ -856,12 +858,13 @@ export function updateBestChallenge(best, currency, characterId, now) {
 
 /**
  * 版本迁移：只允许单步前进，缺迁移函数时报错而不是崩溃。
- * 返回 { slots, errors }，errors 供上层提示玩家。
+ * 返回 { slots, readOnlySlots, errors }。新版存档不参与当前版本的读档与迁移，单独保留原值供写回。
  */
 export function migrateSlots(raw, options = {}) {
 	const errors = [];
 	const list = Array.isArray(raw) ? raw : [];
 	const slots = [];
+	const readOnlySlots = new Map();
 	for (let i = 0; i < SLOT_COUNT; i++) {
 		const data = list[i];
 		if (data == null) {
@@ -875,6 +878,7 @@ export function migrateSlots(raw, options = {}) {
 		}
 		const version = Number.isFinite(data.version) ? Math.floor(data.version) : RUN_VERSION;
 		if (version > RUN_VERSION) {
+			readOnlySlots.set(i, data);
 			slots.push(null);
 			errors.push(`存档${i + 1}：版本(${version})高于当前支持的版本(${RUN_VERSION})，请更新扩展后再读取`);
 			continue;
@@ -898,7 +902,7 @@ export function migrateSlots(raw, options = {}) {
 	if (list.length > SLOT_COUNT) {
 		errors.push(`存档槽位超出${SLOT_COUNT}个，多余数据已忽略`);
 	}
-	return { slots, errors };
+	return { slots, readOnlySlots, errors };
 }
 
 export function setSlot(slots, index, run, now) {

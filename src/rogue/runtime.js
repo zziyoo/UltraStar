@@ -11,6 +11,7 @@ import { showNotice } from "./ui/common.js";
 
 export const context = {
 	slots: [],
+	readOnlySlots: new Map(),
 	index: null,
 	run: null,
 	/** 无尽模式历史最高记录（独立存储键，删档不清） */
@@ -42,7 +43,12 @@ export function activeIndex() {
 
 /** 所有会改存档的动作都必须先改内存 run，再走这里落盘 */
 export function persist() {
-	const check = toSerializable(context.slots);
+	// 高版本槽在当前可读列表中为空，写回整组前按原位置补回，未知字段也必须保留。
+	const slots = context.slots.slice();
+	for (const [index, data] of context.readOnlySlots) {
+		slots[index] = data;
+	}
+	const check = toSerializable(slots);
 	if (!check.ok) {
 		console.error("[rogue] 存档序列化失败", check.error);
 		showNotice([`存档数据异常，本次保存已中止：${check.error}`]);
@@ -69,6 +75,7 @@ export function commit() {
 export function loadSlots() {
 	const migrated = migrateSlots(lib.storage?.[STORAGE_KEY], skillGate);
 	context.slots = migrated.slots;
+	context.readOnlySlots = migrated.readOnlySlots;
 	context.best = normalizeBest(lib.storage?.[BEST_ENDLESS_KEY]);
 	context.bestChallenge = normalizeBestChallenge(lib.storage?.[BEST_CHALLENGE_KEY]);
 	// 一次性迁移：把各存档原本自带的图鉴并进公有键，老玩家升级后不会看着收集清零

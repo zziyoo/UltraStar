@@ -13,16 +13,39 @@ import {
 	createStageEnemyConfigs,
 	ensureChallengeComboStages,
 	ensureChallengeStages,
+	getEndlessEnemyPool,
+	isEnemyUsable,
 	shouldBossBattle,
 } from "../enemy.js";
 import { getChallengeStageConfig } from "../data/challengeStages.js";
 import { getChallengeComboConfig } from "../data/challengeCombos.js";
 import { beginBattle, resolveBattle } from "../battle.js";
+import { getBannedCharacterIds } from "../skillPool.js";
 import { perfCount, perfEnd, perfMark, perfStart } from "../perf.js";
 import { pickTemporarySkill } from "../curioManager.js";
 import { commit, context, skillGate } from "../runtime.js";
 import { playBattleBgm, stopBattleBgm, stopLobbyBgm } from "../bgm.js";
 import { closeScreen, showNotice } from "../ui/common.js";
+
+/** 无尽读档只替换失效的角色，保留已分配的属性、技能和词缀（包括已经兑现的深渊债）。 */
+function restoreEndlessEnemies(enemies) {
+	const banned = getBannedCharacterIds();
+	const unavailable = new Set(enemies.filter(({ characterId }) => banned.has(characterId) || !isEnemyUsable(characterId)));
+	if (!unavailable.size) return enemies;
+
+	const pool = getEndlessEnemyPool();
+	if (!pool.length) return null;
+	// 与新建战斗一致，池子装不下整队时才允许重名。
+	const used = new Set(enemies.map(enemy => enemy.characterId));
+	const remaining = pool.filter(id => !used.has(id));
+	return enemies.map(enemy => {
+		if (!unavailable.has(enemy)) return enemy;
+		const characterId = remaining.length
+			? remaining.splice(Math.floor(Math.random() * remaining.length), 1)[0]
+			: pool[Math.floor(Math.random() * pool.length)];
+		return { ...enemy, characterId };
+	});
+}
 
 export function createBattleFlow(host) {
 	function startBattle() {
@@ -230,26 +253,42 @@ export function createBattleFlow(host) {
 	}
 
 	function startFromSavedBattle(enemies) {
-		// 恢复战斗沿用存档里已保存的敌方阵容：闭包直取 currentBattle.enemies，绝不重掷。
-		// 闯关全程（前 10 关卡配置 + 11~30 关固定组合）都与开战同一条口径（禁将也照打）；
-		// 其余战斗维持 isEnemyUsable 判定
+		// 闯关固定配置照常放行禁将。无尽只换不可用角色，不重掷整场，也不清掉 Boss 或裂隙。
 		perfStart("恢复战斗开局");
 		const run = context.run;
 		const fixedLevel = run.mode === RUN_MODE.challenge && run.level <= CHALLENGE_TOTAL_LEVELS;
-		const resolved = resolveBattle(run, enemies, { allowBanned: fixedLevel });
+		const endless = run.mode === RUN_MODE.endless;
+		const restored = endless ? restoreEndlessEnemies(enemies) : enemies;
+		if (!restored) {
+			perfEnd("角色池为空");
+			showNotice(["本体角色池为空，已保留本场战斗。请检查角色包与禁将配置后重试。"]);
+			return;
+		}
+		const resolved = resolveBattle(run, restored, { allowBanned: fixedLevel });
 		perfMark("阵容校验 resolveBattle");
 		if (!resolved.ok) {
 			perfEnd("阵容校验失败");
+			if (endless) {
+				showNotice([resolved.error, "已保留本场战斗，请检查角色包与禁将配置后重试。"]);
+				return;
+			}
 			context.run = { ...context.run, currentBattle: null };
 			commit();
 			showNotice([resolved.error, "已清除该存档的进行中战斗，可重新开始本关。"], host.openHub);
 			return;
 		}
-		launch(resolved);
+		if (restored !== enemies) {
+			context.run = { ...run, currentBattle: { ...run.currentBattle, enemies: restored } };
+			if (!commit()) {
+				perfEnd("存档写入失败");
+				return;
+			}
+		}
+		launch(resolved, restored !== enemies);
 	}
 
 	/** 建局必须跑在一个活的事件上：gameStart、gameDraw、phaseLoop 都要挂它的子事件 */
-	function launch(resolved) {
+	function launch(resolved, replaced = false) {
 		if (context.battleLive) {
 			perfEnd("已有进行中的战斗");
 			return;
@@ -260,7 +299,9 @@ export function createBattleFlow(host) {
 		context.settled = false;
 		context.battleLive = true;
 		game.no_continue_game = true;
-		if (resolved.missing) {
+		if (replaced) {
+			showNotice(["已替换本场无法使用的敌方角色，原有强化与战斗类型保持不变。"]);
+		} else if (resolved.missing) {
 			showNotice([`敌方阵容中有 ${resolved.missing} 个角色当前不可用，本关已跳过它们。`]);
 		}
 		const next = game.createEvent("rogueBattle", false);
