@@ -1320,7 +1320,7 @@ export const skills = {
 			gamestart: {
 				trigger: { global: "phaseBefore" },
 				filter(event, player) {
-					if (player.name !== "遐蝶") return false;
+					if (![player.name, player.name1, player.name2].includes("遐蝶")) return false;
 					return game.phaseNumber === 0;
 				},
 				forced: true,
@@ -1388,7 +1388,7 @@ export const skills = {
 				silent: true,
 				filter(event, player) {
 					if (get.mode() === "identity") return false;
-					if (player.name !== "遐蝶") return false;
+					if (![player.name, player.name1, player.name2].includes("遐蝶")) return false;
 					if (!player.isAlive()) return false;
 					const silong = game.players.find(p => p.name === "死龙");
 					return silong && !silong.isDead();
