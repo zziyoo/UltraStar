@@ -1,5 +1,23 @@
 import { lib, game, ui, get, ai, _status } from "../../../../../../noname.js";
 
+function endJuedi(player) {
+	if (!player.getStorage("jkjuedi_active", 0)) return;
+	player.setStorage("jkjuedi_active", 0);
+	// 受影响的角色可能已阵亡或离场，不能只遍历当前在场角色。
+	const targets = player.getStorage("jkjuedi_targets", []);
+	delete player.storage.jkjuedi_targets;
+	for (const target of targets) {
+		if (!game.players.some(other => other.getStorage("jkjuedi_targets", []).includes(target))) {
+			target.removeSkill("jkjuedi_disabled");
+		}
+	}
+	if (game.jkjuedi_audio && !game.jkjuedi_audio.ended) {
+		game.jkjuedi_audio.pause();
+		game.jkjuedi_audio.currentTime = 0;
+	}
+	game.log(player, "的【绝地】效果结束");
+}
+
 export const skills = {
 	nkssjicheng: {
 		trigger: { source: "damageAfter", player: "phaseUseBegin" },
@@ -967,6 +985,7 @@ export const skills = {
 			game.log(player, "发动了【绝地】，将持续" + get.cnNumber(3) + "个回合");
 			game.playSkillBgm("jkjuedi");
 			const targets = game.filterPlayer(current => current !== player);
+			player.setStorage("jkjuedi_targets", targets);
 			for (const target of targets) {
 				target.addSkill("jkjuedi_disabled");
 			}
@@ -983,6 +1002,7 @@ export const skills = {
 				}
 			},
 		},
+		onremove: endJuedi,
 		group: ["jkjuedi_skipJudge", "jkjuedi_skipDiscard", "jkjuedi_phaseEnd", "jkjuedi_die"],
 		subSkill: {
 			skipJudge: {
@@ -1013,19 +1033,18 @@ export const skills = {
 				},
 				async content(event, trigger, player) {
 					const remaining = player.getStorage("jkjuedi_active", 0) - 1;
-					player.setStorage("jkjuedi_active", remaining);
-					if (remaining <= 0) {
-						player.setStorage("jkjuedi_active", 0);
-						const targets = game.filterPlayer(current => current !== player);
-						for (const target of targets) {
-							target.removeSkill("jkjuedi_disabled");
-						}
-						if (game.jkjuedi_audio && !game.jkjuedi_audio.ended) {
-							game.jkjuedi_audio.pause();
-							game.jkjuedi_audio.currentTime = 0;
-						}
-						game.log(player, "的【绝地】效果结束");
-					}
+					if (remaining > 0) player.setStorage("jkjuedi_active", remaining);
+					else endJuedi(player);
+				},
+			},
+			die: {
+				trigger: { player: "die" },
+				charlotte: true,
+				forceDie: true,
+				forced: true,
+				silent: true,
+				async content(event, trigger, player) {
+					endJuedi(player);
 				},
 			},
 			disabled: {
@@ -1048,9 +1067,6 @@ export const skills = {
 				markcount(storage, player) {
 					const source = game.findPlayer(p => p.getStorage("jkjuedi_active", 0) > 0);
 					return source ? source.getStorage("jkjuedi_active", 0) : 0;
-				},
-				onremove(player) {
-					delete player.storage.jkjuedi_disabled;
 				},
 			},
 		},
