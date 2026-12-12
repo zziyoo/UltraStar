@@ -1386,10 +1386,7 @@ export const skills = {
 					name: "雨过天晴",
 					content(storage, player) {
 						const entries = (player.storage.fjfuxiao_yuguotianqing ?? []);
-						return entries.map(entry => {
-							const owner = game.players.concat(game.dead).find(current => current.playerid === entry.owner);
-							return (owner ? get.translation(owner) + "：" : "") + "剩余" + entry.turns + "个回合" + (entry.hp ? "，体力上限+1" : "");
-						}).join("<br>");
+						return entries.map(entry => "剩余" + entry.turns + "个回合" + (entry.hp ? "，体力上限+1" : "")).join("<br>");
 					},
 				},
 				trigger: { global: ["phaseBefore", "logSkill", "useSkillAfter", "dieAfter"], player: "xykamuyuRecoverAfter" },
@@ -1400,7 +1397,7 @@ export const skills = {
 					if (player.name !== "小伊卡") return false;
 					const owner = player._trueMe;
 					if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) || !owner?.isIn() || !(owner && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === owner.playerid && entry.turns > 0)) || !player.hasSkill("xykapoai") || !owner.countMark("fjqiqing")) return false;
-					if (event.player !== owner || !event.skill || event.type === "global") return false;
+					if (event.player !== owner || !event.skill || event.type !== "player") return false;
 					const skill = event.sourceSkill || get.sourceSkillFor(event.skill) || event.skill;
 					if (skill === "fjqiqing" || skill.startsWith("fjqiqing_") || event.skill.startsWith("fjqiqing_") || event.skill.startsWith("fjfuxiao_yuguotianqing")) return false;
 					if (event.name === "logSkill") {
