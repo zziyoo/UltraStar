@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: "22"
 
-      # 版本校验全部由脚本完成，workflow 不维护 Tag 列表、不自修改：
+      # 打包脚本校验内容版本；正式发布前另核对目标标签：
       #   - 完整包 = 本次 checkout 的默认分支最新 HEAD（git archive HEAD），版本号取 HEAD 的 info.json，
       #     与任何 Tag 无关，不要求 Tag 存在，不做 Tag↔info.json 校验
       #   - 增补包 = 默认上一正式版本 Tag → 当前默认分支 HEAD 的正向差异；也支持显式指定新旧 Tag
@@ -73,13 +73,28 @@ jobs:
 
       # Release 标识：使用打包源代码的 info.json.version；增补包默认也会发布到该版本 Release。
       # release_tag 由打包步骤在全部校验通过后写入 GITHUB_ENV，打包失败则后续步骤不执行
+      # 本地打包可直接使用 HEAD。正式发布时，已有标签必须与产物使用同一份源码。
+      - name: 检查发布标签
+        run: |
+          if git show-ref --verify --quiet "refs/tags/$release_tag"; then
+            tagged=$(git rev-parse "refs/tags/${release_tag}^{commit}")
+            if [ "$tagged" != "$source_commit" ]; then
+              echo "::error::$release_tag 已指向 $tagged，本次打包使用 $source_commit。请更新版本号后再发布。"
+              exit 1
+            fi
+          fi
+
       - name: 发布到 Release
+        id: release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.release_tag }}
           target_commitish: ${{ env.source_commit }}
           name: ${{ env.release_tag }}
           files: ${{ env.zip_path }}
+          # 文件名含包类型及版本区间，仅覆盖本次同名文件。
+          overwrite_files: true
+          fail_on_unmatched_files: true
       # Release 正文保持原有更新说明；下载入口由 Summary 提供。
       - name: 生成中文名压缩包
         run: |
@@ -90,58 +105,15 @@ jobs:
           mkdir -p pages-src
           cp "${{ env.zip_path }}" "pages-src/${{ env.zip_label }}"
 
-      # GitHub 会剥离资产名中的非 ASCII 字符（上传与 PATCH 更新均如此，2026-09-06 实测），
-      # 资产名（即 Release 下载文件名）只能为英文；中文名通过 label 在页面展示，
-      # 中文文件名压缩包由后续 Pages Job 提供辅助下载。
-      # 本步骤仍先尝试 PATCH 中文名：若 GitHub 未来放开限制则直接生效；否则自动回退为
-      # 英文文件名 + 中文显示名，并清理本 Release 上其它含版本号的 zip 旧资产
-      - name: 设置资产中文名并清理旧资产
+      # 保留稳定的英文文件名，Release 显示中文标签。不同来源的增补包和完整包可共存。
+      - name: 设置本次上传文件的中文标签
         env:
           GH_TOKEN: ${{ github.token }}
+          UPLOADED_ASSETS: ${{ steps.release.outputs.assets }}
         run: |
-          set -o pipefail
-          # 定位本次上传的资产；重复上传会被 GitHub 追加 " (1)" 后缀，先归一化再匹配
-          asset_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release_tag" --jq '.assets[] | [.id, .name] | @tsv' \
-            | while IFS=$'\t' read -r id name; do
-                norm=$(printf '%s' "$name" | sed -E 's/ \([0-9]+\)(\.[A-Za-z0-9]+)$/\1/')
-                if [ "$norm" = "$zip_name" ]; then echo "$id"; fi
-              done | sort -n | tail -1)
-          if [ -z "$asset_id" ]; then
-            echo "::error::未找到上传资产 $zip_name"
-            exit 1
-          fi
-          patched=$(gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
-            -f name="$zip_label" -f label="$zip_label" --jq '.name' 2>&1 || true)
-          if [ "$patched" = "$zip_label" ]; then
-            echo "资产名已恢复为中文，下载文件名将随之生效：$zip_label"
-            final_name="$zip_label"
-          else
-            echo "GitHub 不支持中文资产名（PATCH 后实际为：$patched），保持英文文件名 + 中文 label（页面显示名）"
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" -f name="$zip_name" -f label="$zip_label" > /dev/null
-            final_name="$zip_name"
-          fi
-          echo "final_name=$final_name" >> "$GITHUB_ENV"
-          {
-            echo ""
-            echo "### 资产命名结果"
-            echo ""
-            echo "- 页面显示名：$zip_label"
-            echo "- 实际下载文件名：**$final_name**"
-          } >> "$GITHUB_STEP_SUMMARY"
-          # 只保留本次资产：其余 zip 资产名里含当前版本号的一律视为旧产物清理
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release_tag" --jq '.assets[] | [.id, .name] | @tsv' \
-            | while IFS=$'\t' read -r id name; do
-                if [ "$id" = "$asset_id" ]; then continue; fi
-                case "$name" in
-                  *.zip|*.ZIP)
-                    case "$name" in
-                      *"$release_tag"*)
-                        gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id" && echo "已清理旧资产：$name"
-                        ;;
-                    esac
-                    ;;
-                esac
-              done
+          asset_id=$(jq -er --arg name "$zip_name" '.[] | select(.name == $name) | .id' <<< "$UPLOADED_ASSETS")
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" -f label="$zip_label" > /dev/null
+          echo "final_name=$zip_name" >> "$GITHUB_ENV"
 
       - name: 发布元数据与下载入口
         id: metadata

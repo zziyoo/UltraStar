@@ -83,7 +83,7 @@ if (fs.existsSync(bgmFile)) {
 	console.log(`bgm entries checked: ${bgmCount}`);
 }
 
-// ---- 3. 清单条目必须在磁盘存在；磁盘额外文件仅提示（旧项目即有清单外文件）----
+// ---- 3. 已登记的文件必须存在，新增的图片和音频也必须登记----
 const manifestFile = path.join(repo, "data/assets.js");
 const manifestSrc = read(manifestFile);
 const listRe = /["'](assets\/[^"']+)["']/g;
@@ -102,9 +102,10 @@ for (const item of listed) {
 		console.log(`MANIFEST-DISK MISMATCH (listed, not on disk): ${item}`);
 	}
 }
-const extra = [...onDisk].filter(x => !listed.has(x));
+const extra = [...onDisk].filter(x => /\.(?:jpe?g|png|gif|webp|mp3|wav|ogg)$/i.test(x) && !listed.has(x));
 console.log(`manifest entries=${listed.size}, disk files=${onDisk.size}, extra-on-disk=${extra.length}`);
-for (const x of extra) console.log(`  NOTE extra (not in manifest, legacy): ${x}`);
+errors += extra.length;
+for (const x of extra) console.log(`MISSING manifest entry: ${x}`);
 
 // ---- 4. 全局文本：无旧路径/无名扩展残留（CHANGELOG 历史与 tools/ 脚本本身除外）----
 const allText = walk(repo, n => /\.(js|mjs|json|md|txt)$/.test(n));

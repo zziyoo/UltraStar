@@ -3,6 +3,7 @@
 // 规则：仅接受 assets/ 下的图片/音频扩展名；已在清单中的跳过；
 //       按文件名（不含扩展名）排序插入——中文文件名用拼音序（Intl.Collator zh），
 //       ASCII 文件名用字典序；只做插入，不重排既有条目；无变化时不写文件。
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -12,9 +13,14 @@ const AUDIO_EXT = new Set([".mp3", ".wav", ".ogg"]);
 const cjkRe = /[\u4e00-\u9fff]/;
 const collator = new Intl.Collator("zh");
 
-const files = process.argv.slice(2);
-if (files.length === 0) {
-	console.error("用法: node tools/update-manifest.mjs <新增文件...>");
+// 全量补登使用 NUL 分隔的 Git 路径，兼容中文、空格及首次推送。
+const args = process.argv.slice(2);
+const all = args.length === 1 && args[0] === "--all";
+const files = all
+	? execFileSync("git", ["ls-files", "-z", "--", "assets/"], { encoding: "utf8" }).split("\0").filter(Boolean)
+	: args;
+if (!all && files.length === 0) {
+	console.error("用法: node tools/update-manifest.mjs --all 或 node tools/update-manifest.mjs <新增文件...>");
 	process.exit(1);
 }
 
@@ -83,7 +89,7 @@ for (const raw of files) {
 		continue;
 	}
 	if (existing.has(p)) {
-		console.log(`跳过（已在清单中）: ${p}`);
+		if (!all) console.log(`跳过（已在清单中）: ${p}`);
 		continue;
 	}
 	if (!adds.includes(p)) adds.push(p);
@@ -95,6 +101,7 @@ if (adds.length === 0) {
 }
 
 // 中文段在前、ASCII 段在后，与清单现有布局一致
+adds.sort(compare);
 const firstAscii = entryIdx.findIndex(e => !isCjk(e.entry));
 const cjkExisting = firstAscii === -1 ? entryIdx : entryIdx.slice(0, firstAscii);
 const asciiExisting = firstAscii === -1 ? [] : entryIdx.slice(firstAscii);
