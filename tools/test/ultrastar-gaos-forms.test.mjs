@@ -125,6 +125,9 @@ const get = {
 	translation(value) {
 		return value;
 	},
+	damageEffect(target, source, viewer) {
+		return -get.attitude(viewer, target);
+	},
 	attitude(from, to) {
 		if (!from || !to) return 0;
 		if (typeof from.side === "boolean" && typeof to.side === "boolean") return from.side === to.side ? 5 : -5;
@@ -240,10 +243,19 @@ function makePlayer(options = {}) {
 		loseCalls: [],
 		recoverCalls: [],
 		compareQueue: options.compareQueue ?? [],
+		noCompareTarget: options.noCompareTarget,
 		compareCalls: [],
 		lineCalls: [],
 		controlQueue: options.controlQueue ?? null,
-		canCompareResults: options.canCompareResults ?? null,
+		targetQueue: options.targetQueue ?? [],
+		targetCalls: [],
+		damageCalls: [],
+		isDamaged() {
+			return this.hp < this.maxHp;
+		},
+		countCards(position) {
+			return this.getCards(position).length;
+		},
 		isIn() {
 			return !this.dead;
 		},
@@ -339,12 +351,39 @@ function makePlayer(options = {}) {
 			this.insertEvents.push(next);
 			return next;
 		},
-		async draw(num) {
-			this.drawCalls.push(num ?? 1);
+		async draw(num = 1) {
+			this.drawCalls.push(num);
+			for (let i = 0; i < num; i++) this.hand.push(makeCard("shan", "heart", 1));
 		},
-		canCompare(target) {
-			if (this.canCompareResults) return this.canCompareResults.shift();
-			return target.hand.length > 0;
+		async damage(num, source) {
+			this.damageCalls.push({ num, source });
+			this.hp -= num;
+		},
+		canCompare(target, goon) {
+			// 本体第二个参数仅允许发起方暂时没有手牌。
+			return target !== this && (goon === true || this.hand.length > 0) && target.hand.length > 0 && !options.noCompareSource && !target.noCompareTarget;
+		},
+		chooseTarget(prompt, forced, filter = () => true) {
+			const event = { player, prompt, forced };
+			return {
+				set(key, value) {
+					event[key] = value;
+					return this;
+				},
+				async forResult() {
+					const previous = _status.event;
+					_status.event = event;
+					try {
+						const candidates = game.players.filter(target => target.isIn() && filter(null, player, target));
+						player.targetCalls.push({ ...event, candidates });
+						const picked = player.targetQueue.shift() ?? candidates.slice().sort((a, b) => event.ai(b) - event.ai(a))[0];
+						assert(candidates.includes(picked), "日蚀只能选择合法目标");
+						return { bool: true, targets: [picked] };
+					} finally {
+						_status.event = previous;
+					}
+				},
+			};
 		},
 		chooseToCompare(target) {
 			this.compareCalls.push(target);
@@ -363,7 +402,7 @@ function makePlayer(options = {}) {
 		line(target) {
 			this.lineCalls.push(target);
 		},
-		chooseControl(choices) {
+		chooseControl(...choices) {
 			this.controlChoices ??= [];
 			this.controlChoices.push(choices.slice());
 			const state = { choices, prompt: null, sets: {} };
@@ -371,13 +410,19 @@ function makePlayer(options = {}) {
 				sets: state.sets,
 				set(key, value) {
 					state.sets[key] = value;
-					_status.event = { ...(_status.event ?? {}), player, ...state.sets };
 					return api;
 				},
 				async forResult() {
-					if (player.controlQueue) return { control: player.controlQueue.shift() };
-					const decision = state.sets.ai?.();
-					return { control: typeof decision === "number" ? choices[decision] : decision };
+					const previous = _status.event;
+					_status.event = { player, ...state.sets };
+					try {
+						const decision = player.controlQueue?.shift() ?? state.sets.ai();
+						const control = typeof decision === "number" ? choices[decision] : decision;
+						assert(choices.includes(control), "技能应返回合法选项");
+						return { control };
+					} finally {
+						_status.event = previous;
+					}
 				},
 			};
 			return api;
@@ -486,7 +531,7 @@ await check("红黑基座：inherit 结构正确，不携带日冕的花色强�
 	const rmgs = eternalSkills.rmgsrimian;
 	assert(
 		JSON.stringify(rmgs.group) ===
-			JSON.stringify(["rmgsrimian_use", "rmgsrimian_heart", "rmgsrimian_spade", "rmgsrimian_prepare", "rmgsrimian_mark"]),
+			JSON.stringify(["rmgsrimian_use", "rmgsrimian_heart", "rmgsrimian_spade", "rmgsrimian_gain", "rmgsrimian_mark", "rmgsrimian_suits"]),
 		"日冕 group 被改动",
 	);
 	assert(rmgs.mod && rmgs.mod.targetInRange && rmgs.mod.cardUsable, "日冕 mod 被改动");
@@ -609,7 +654,7 @@ await check("宇宙：相同点数入弃牌堆触发，点数不同不触发", a
 	assert(!gain.filter({ name: "cardsDiscard", getd: () => different, cards: different }, player), "点数不同不应触发");
 });
 
-await check("宇宙：触发后弃置宇、获得牌堆与弃牌堆全部同点数牌并获得额外回合", async () => {
+await check("宇宙：少于四张手牌时 AI 选择获得同点数牌，不再执行额外回合", async () => {
 	resetBoard();
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;
 	const player = makePlayer();
@@ -634,7 +679,7 @@ await check("宇宙：触发后弃置宇、获得牌堆与弃牌堆全部同点�
 		assert(gained.includes(card), `应获得同点数牌: ${card.name}`);
 	}
 	assert(!gained.some(card => card.number === 7 || card.number === 8), "不同点数牌不应获得");
-	equal(player.insertCalls.join(","), "yzrmgsyuzhou", "本回合结束后额外回合");
+	equal(player.insertCalls.length, 0, "选择获得牌时不插入回合");
 	// 弃置宇产生的 loseAfter 不会再触发：扩展区已空
 	assert(!gain.filter({ name: "lose", getd: () => [yu] }, player), "移除宇自身不重复触发");
 });
@@ -642,7 +687,7 @@ await check("宇宙：触发后弃置宇、获得牌堆与弃牌堆全部同点�
 await check("宇宙：一次多张同点数牌只触发一次，不重复插入回合", async () => {
 	resetBoard();
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;
-	const player = makePlayer();
+	const player = makePlayer({ hand: Array.from({ length: 4 }, () => makeCard("sha", "heart", 3)) });
 	game.players = [player];
 	const yu = makeCard("sha", "club", 6);
 	yu.addGaintag("yzrmgsyuzhou_yu");
@@ -653,12 +698,13 @@ await check("宇宙：一次多张同点数牌只触发一次，不重复插入�
 	assert(gain.filter({ name: "cardsDiscard", getd: () => batch }, player), "存在同点数即触发");
 	await gain.content({}, { name: "cardsDiscard", getd: () => batch }, player);
 	equal(player.insertCalls.length, 1, "单次触发只插入一个额外回合");
+	equal(player.gainCalls.length, 0, "四张手牌时 AI 选择额外回合，不再获得牌");
 });
 
 await check("宇宙：只弃置触发点数的“宇”，保留其他点数的“宇”", async () => {
 	resetBoard();
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;
-	const player = makePlayer();
+	const player = makePlayer({ controlQueue: ["执行额外回合"] });
 	game.players = [player];
 	const yu6 = makeCard("sha", "club", 6);
 	yu6.addGaintag("yzrmgsyuzhou_yu");
@@ -678,138 +724,103 @@ await check("宇宙：只弃置触发点数的“宇”，保留其他点数的�
 	equal(player.insertCalls.length, 1, "仍安排一个额外回合");
 });
 
-await check("日蚀：对其他角色使用牌后触发，目标过滤正确", () => {
-	const pindian = skills.rsgsrishi.subSkill.pindian;
-	const player = makePlayer({ name: "日蚀高斯" });
-	const enemy = makePlayer({ name: "敌人" });
-	game.players = [player, enemy];
-	assert(
-		pindian.filter({ card: makeCard("sha", "spade", 7), targets: [enemy] }, player),
-		"对其他角色使用牌应触发",
-	);
-	assert(
-		!pindian.filter({ card: makeCard("tao", "heart", 3), targets: [player] }, player),
-		"只对自己使用不触发",
-	);
-	assert(!pindian.filter({ card: makeCard("tao", "heart", 3), targets: [] }, player), "无目标不触发");
-	const deadEnemy = makePlayer({ name: "死者", dead: true });
-	assert(!pindian.filter({ card: makeCard("sha", "spade", 7), targets: [deadEnemy] }, player), "死亡目标不触发");
+const pindian = skills.rsgsrishi.subSkill.pindian;
+const opponent = (options = {}) => makePlayer({ name: "对手", hand: [makeCard("shan", "heart", 3)], side: false, ...options });
+const eclipse = (options = {}) => makePlayer({ name: "日蚀高斯", side: true, ...options });
+
+await check("日蚀：仅对可拼点的其他角色触发，发起方可以先摸牌", () => {
+	const player = eclipse();
+	const enemy = opponent();
+	const canTrigger = target => pindian.filter({ card: makeCard("sha", "spade", 7), targets: [target] }, player);
+	assert(pindian.forced && pindian.trigger.player === "useCardAfter", "使用牌后强制发动");
+	assert(canTrigger(enemy), "日蚀空手也可以先摸牌再拼点");
+	player.hand.push(makeCard("sha", "spade", 6));
+	assert(!canTrigger(player), "只对自己使用不触发");
+	assert(!canTrigger(opponent({ dead: true })), "死亡目标不触发");
+	assert(!canTrigger(opponent({ hand: [] })), "空手目标不触发");
+	assert(!canTrigger(opponent({ noCompareTarget: true })), "禁止成为拼点目标时不触发");
+	assert(!pindian.filter({ targets: [] }, player), "无目标不触发");
+	assert(!pindian.filter({ targets: [enemy] }, eclipse({ noCompareSource: true })), "禁止拼点时不触发");
 });
 
-await check("日蚀：摸牌后拼点，胜者按选择回复或摸牌", async () => {
-	const pindian = skills.rsgsrishi.subSkill.pindian;
-	// 日蚀胜：胜者是日蚀自己，选摸两张牌
-	const player = makePlayer({ name: "日蚀高斯", controlQueue: ["摸两张牌"] });
-	const enemy = makePlayer({ name: "敌人", hp: 4, hand: [makeCard("shan", "heart", 3)] });
+await check("日蚀：拼点获胜后可对所选对手造成一点伤害", async () => {
+	const player = eclipse({ controlQueue: ["对其造成一点伤害"] });
+	const enemy = opponent();
 	game.players = [player, enemy];
-	player.compareQueue.push({ bool: true, winner: player });
 	await pindian.content({}, { targets: [enemy] }, player);
-	equal(player.drawCalls.join(","), "1,2", "先摸一张牌拼点，自己胜时再摸两张");
-	equal(player.compareCalls.length, 1, "与目标拼点一次");
-	equal(enemy.drawCalls.length, 0, "败方无奖励");
-	equal(enemy.recoverCalls.length, 0, "败方无奖励");
-	// 目标胜：选回复一点体力
-	const player2 = makePlayer({ name: "日蚀高斯", controlQueue: ["回复一点体力"] });
-	const enemy2 = makePlayer({ name: "敌人", hp: 2, maxHp: 4, hand: [makeCard("shan", "diamond", 4)] });
-	game.players = [player2, enemy2];
-	player2.compareQueue.push({ bool: false, winner: enemy2 });
-	await pindian.content({}, { targets: [enemy2] }, player2);
-	equal(enemy2.recoverCalls.join(","), "1", "目标胜时按选择回复一点体力");
-	equal(enemy2.hp, 3, "回复生效");
-	// 目标胜：选摸两张牌
-	const player3 = makePlayer({ name: "日蚀高斯", controlQueue: ["摸两张牌"] });
-	const enemy3 = makePlayer({ name: "敌人", hp: 4, hand: [makeCard("shan", "club", 5)] });
-	game.players = [player3, enemy3];
-	player3.compareQueue.push({ bool: false, winner: enemy3 });
-	await pindian.content({}, { targets: [enemy3] }, player3);
-	equal(enemy3.drawCalls.join(","), "2", "目标胜时按选择摸两张牌");
+	equal(player.drawCalls.join(","), "1", "只在拼点前摸一张牌");
+	equal(player.compareCalls[0], enemy, "与指定目标拼点");
+	equal(enemy.damageCalls.length, 1, "伤害一次");
+	equal(enemy.damageCalls[0].source, player, "伤害来源为日蚀");
+	equal(enemy.hp, 3, "失去一点体力");
+	equal(player.targetCalls.length, 1, "未选择第二个奖励");
 });
 
-await check("日蚀：拼点平局无奖励，不可拼点与死亡目标跳过", async () => {
-	const pindian = skills.rsgsrishi.subSkill.pindian;
-	// 平局
-	const player = makePlayer({ name: "日蚀高斯" });
-	const enemy = makePlayer({ name: "敌人", hp: 4, hand: [makeCard("shan", "heart", 3)] });
-	game.players = [player, enemy];
-	player.compareQueue.push({ bool: false, tie: true });
-	await pindian.content({}, { targets: [enemy] }, player);
-	equal(player.drawCalls.length, 1, "平局仍完成摸牌与拼点");
-	equal(enemy.drawCalls.length, 0, "平局无奖励");
-	equal(enemy.recoverCalls.length, 0, "平局无奖励");
-	const player3 = makePlayer({ name: "日蚀高斯" });
-	const emptyEnemy = makePlayer({ name: "空手敌人", hand: [], hp: 4 });
-	game.players = [player3, emptyEnemy];
-	await pindian.content({}, { targets: [emptyEnemy] }, player3);
-	equal(player3.drawCalls.join(","), "1", "无法拼点仍摸一张牌");
-	equal(player3.compareCalls.length, 0, "无法拼点时不拼点");
-	// noCompareSource 视为不可拼点
-	const player4 = makePlayer({ name: "日蚀高斯", canCompareResults: [false] });
-	const enemy4 = makePlayer({ name: "敌人", hp: 4, hand: [makeCard("shan", "heart", 3)] });
-	game.players = [player4, enemy4];
-	await pindian.content({}, { targets: [enemy4] }, player4);
-	equal(player4.drawCalls.join(","), "1", "noCompare 标签只阻止拼点");
+await check("日蚀：获胜后可令自己、拼点对手或第三人回复并摸两张", async () => {
+	for (const index of [0, 1, 2]) {
+		const player = eclipse({ hp: 2, controlQueue: ["令一名角色回复一点体力并摸两张牌"] });
+		const enemy = opponent({ hp: 2 });
+		const ally = opponent({ hp: 2, side: true });
+		game.players = [player, enemy, ally];
+		const recipient = game.players[index];
+		player.targetQueue.push(enemy, recipient);
+		await pindian.content({}, { targets: [enemy] }, player);
+		equal(recipient.hp, 3, "选择的角色回复一点体力");
+		equal(recipient.drawCalls.join(","), index === 0 ? "1,2" : "2", "同一角色获得摸牌奖励");
+		equal(enemy.damageCalls.length, 0, "未同时造成伤害");
+		for (const other of game.players.filter(p => p !== recipient)) {
+			equal(other.hp, 2, "未选中的角色不回复");
+			equal(other.drawCalls.length, other === player ? 1 : 0, "未选中的角色不额外摸牌");
+		}
+	}
 });
 
-await check("日蚀：多目标逐一处理，红牌额外结算不重复拼点", async () => {
-	const pindian = skills.rsgsrishi.subSkill.pindian;
-	const player = makePlayer({ name: "日蚀高斯", controlQueue: ["摸两张牌", "摸两张牌"] });
-	const enemy1 = makePlayer({ name: "敌人一", hp: 4, hand: [makeCard("shan", "heart", 3)] });
-	const enemy2 = makePlayer({ name: "敌人二", hp: 4, hand: [makeCard("shan", "diamond", 4)] });
-	game.players = [player, enemy1, enemy2];
-	player.compareQueue.push({ bool: true, winner: player }, { bool: true, winner: player });
-	// 模拟南蛮入侵多目标：useCardAfter 每次使用只触发一次，内容由引擎单次执行处理全部目标
-	assert(pindian.filter({ card: makeCard("nanman", "spade", 7), targets: [enemy1, enemy2] }, player), "多目标应触发");
-	await pindian.content({}, { targets: [enemy1, enemy2] }, player);
-	equal(player.compareCalls.length, 2, "两个目标各拼点一次");
-	equal(player.compareCalls[0], enemy1, "第一个目标");
-	equal(player.compareCalls[1], enemy2, "第二个目标");
-	// 拼点各先摸一张，两轮奖励都归自己 → 1(拼点)+2(奖励)+1(拼点)+2(奖励)
-	equal(player.drawCalls.join(","), "1,2,1,2", "拼点摸牌与奖励按序执行");
-	equal(enemy1.drawCalls.length, 0, "敌人一无奖励");
-	equal(enemy2.drawCalls.length, 0, "敌人二无奖励");
+await check("日蚀：平局或落败双方各摸一张，取消拼点不发奖励", async () => {
+	for (const result of [{ bool: false, tie: true }, { bool: false }, { cancelled: true }]) {
+		const player = eclipse({ compareQueue: [result] });
+		const enemy = opponent();
+		game.players = [player, enemy];
+		await pindian.content({}, { targets: [enemy] }, player);
+		equal(player.drawCalls.join(","), result.cancelled ? "1" : "1,1", "日蚀先摸一张，未赢时再摸一张");
+		equal(enemy.drawCalls.join(","), result.cancelled ? "" : "1", "对手仅在拼点完成后摸牌");
+		assert(!player.controlChoices, "未获胜时不选择伤害或回复");
+	}
 });
 
-await check("日蚀：强制与各目标拼点并提示拼点对象", async () => {
-	const pindian = skills.rsgsrishi.subSkill.pindian;
-	const player = makePlayer({ name: "日蚀高斯", controlQueue: ["摸两张牌", "摸两张牌"] });
-	const enemy1 = makePlayer({ name: "敌人一", hp: 4, hand: [makeCard("shan", "heart", 3)] });
-	const enemy2 = makePlayer({ name: "敌人二", hp: 4, hand: [makeCard("shan", "diamond", 4)] });
-	game.players = [player, enemy1, enemy2];
-	player.compareQueue.push({ bool: true, winner: player }, { bool: true, winner: player });
-	await pindian.content({}, { targets: [enemy1, enemy2] }, player);
-	equal(player.lineCalls.length, 2, "每个目标各提示一次");
-	equal(player.lineCalls[0], enemy1, "第一个提示目标");
-	equal(player.lineCalls[1], enemy2, "第二个提示目标");
-	equal(player.compareCalls.length, 2, "强制与两个目标各拼点一次");
+await check("日蚀：多目标红牌额外结算后只选择一人拼点，排除无效目标", async () => {
+	const first = opponent(), second = opponent(), empty = opponent({ hand: [] }), other = opponent();
+	const player = eclipse({ targetQueue: [second], controlQueue: ["对其造成一点伤害"] });
+	game.players = [player, first, second, empty, other];
+	const event = { card: makeCard("wanjian", "heart", 7, "trick"), effectCount: 1, targets: [player, first, second, second, empty] };
+	await skills.aohonghei.subSkill.use.content({}, event, player);
+	equal(event.effectCount, 2, "红牌额外结算");
+	assert(pindian.filter(event, player), "多目标应触发");
+	await pindian.content({}, event, player);
+	const choice = player.targetCalls[0];
+	assert(choice.forced, "必须选择一名角色拼点");
+	equal(choice.targets.length, 2, "可选目标去重");
+	assert(choice.candidates.length === 2 && choice.candidates.includes(first) && choice.candidates.includes(second), "只能选择原目标中可拼点的其他角色");
+	equal(player.lineCalls.length, 1, "只提示一次");
+	equal(player.lineCalls[0], second, "提示选择的目标");
+	equal(player.compareCalls.length, 1, "只拼点一次");
+	equal(player.compareCalls[0], second, "与所选目标拼点");
+	equal(player.drawCalls.join(","), "1", "只摸一次拼点牌");
+	equal(first.hp, 4, "未选中目标不受影响");
+	equal(second.hp, 3, "只伤害选中的目标");
 });
 
-await check("日蚀 AI：友方残血回复、友方满血摸牌、敌方按伤势减少收益", async () => {
-	const pindian = skills.rsgsrishi.subSkill.pindian;
-	// controlQueue 为空时走真实技能内注册的 ai 闭包
-	const runScenario = async winnerSpec => {
-		const player = makePlayer({ name: "日蚀高斯", side: true });
-		const winner = makePlayer(winnerSpec);
-		game.players = [player, winner];
-		player.compareQueue.push({ bool: winner !== player, winner });
-		await pindian.content({}, { targets: [winner] }, player);
-		return { player, winner };
-	};
-	const wounded = await runScenario({ name: "残血友方", side: true, hp: 1, maxHp: 4, hand: [makeCard("shan", "heart", 3)] });
-	equal(wounded.winner.recoverCalls.join(","), "1", "残血友方回复");
-	const healthy = await runScenario({ name: "满血友方", side: true, hp: 4, maxHp: 4, hand: [makeCard("shan", "heart", 3)] });
-	equal(healthy.winner.drawCalls.join(","), "2", "满血友方摸牌");
-	// 自己胜：胜者就是日蚀高斯本人（拼点目标另有人）
-	const selfPlayer = makePlayer({ name: "日蚀高斯", side: true, hp: 4, maxHp: 4 });
-	const selfTarget = makePlayer({ name: "对手", side: true, hp: 4, maxHp: 4, hand: [makeCard("shan", "heart", 3)] });
-	game.players = [selfPlayer, selfTarget];
-	selfPlayer.compareQueue.push({ bool: true, winner: selfPlayer });
-	await pindian.content({}, { targets: [selfTarget] }, selfPlayer);
-	equal(selfPlayer.drawCalls[selfPlayer.drawCalls.length - 1], 2, "自己胜时选择摸两张牌");
-	const enemyCase = await runScenario({ name: "敌人", side: false, hp: 1, maxHp: 4, hand: [makeCard("shan", "heart", 3)] });
-	equal(enemyCase.winner.drawCalls.join(","), "2", "敌方受伤时避免替其回复体力");
-	const fullEnemy = await runScenario({ name: "满血敌人", side: false, hp: 4, maxHp: 4, hand: [makeCard("shan", "heart", 3)] });
-	equal(fullEnemy.winner.drawCalls.join(","), "2", "满血敌人只能选择摸牌");
-	assert(!fullEnemy.player.controlChoices.at(-1).includes("回复一点体力"), "满血角色不出现回复选项");
+await check("日蚀 AI：优先拼点敌方，濒危敌人受伤，否则优先帮助受伤友方", async () => {
+	for (const hp of [1, 4]) {
+		const player = eclipse();
+		const ally = opponent({ side: true, hp: 2 });
+		const enemy = opponent({ hp });
+		game.players = [player, ally, enemy];
+		await pindian.content({}, { targets: [ally, enemy] }, player);
+		equal(player.compareCalls[0], enemy, "优先与敌方拼点");
+		equal(enemy.damageCalls.length, hp === 1 ? 1 : 0, "对濒危敌人优先造成伤害");
+		equal(ally.hp, hp === 1 ? 2 : 3, "选择帮助时优先回复受伤友方");
+		equal(ally.drawCalls.join(","), hp === 1 ? "" : "2", "回复目标同时摸两张");
+	}
 });
 
 function recordDamage(card, cards, extra = {}) {
@@ -1018,21 +1029,21 @@ await check("公共手牌标记：无关角色得失牌不触发，手牌变动�
 	assert(mark.filter({ name: "die" }, player), "死亡始终清理");
 	assert(mark.filter({ name: "phaseBegin" }, player), "回合开始保留兜底刷新");
 });
-await check("日蚀：重复目标只处理一次，摸牌期间死亡或离场停止拼点", async () => {
-	const pindian = skills.rsgsrishi.subSkill.pindian;
-	const target = makePlayer({ name: "目标", hand: [makeCard("shan", "heart", 2)] });
-	const player = makePlayer({ name: "日蚀高斯", compareQueue: [{ tie: true }], controlQueue: [] });
-	await pindian.content({}, { targets: [target, target, player] }, player);
-	equal(player.drawCalls.join(","), "1", "重复目标不重复摸牌");
-	equal(player.compareCalls.length, 1, "重复目标不重复拼点");
-	const dying = makePlayer({ name: "日蚀高斯" });
-	dying.draw = async () => { dying.dead = true; };
-	await pindian.content({}, { targets: [target] }, dying);
-	equal(dying.compareCalls.length, 0, "摸牌时死亡不再拼点");
-	const leaving = makePlayer({ name: "日蚀高斯" });
-	leaving.draw = async () => { target.dead = true; };
-	await pindian.content({}, { targets: [target] }, leaving);
-	equal(leaving.compareCalls.length, 0, "摸牌时目标离场不再拼点");
+await check("日蚀：摸牌期间自己死亡、目标离场或失去手牌时停止拼点", async () => {
+	for (const exit of ["死亡", "离场", "失去手牌"]) {
+		const target = opponent();
+		const player = eclipse();
+		game.players = [player, target];
+		player.draw = async () => {
+			player.hand.push(makeCard("shan", "diamond", 5));
+			if (exit === "死亡") player.dead = true;
+			if (exit === "离场") target.dead = true;
+			if (exit === "失去手牌") target.hand.length = 0;
+		};
+		await pindian.content({}, { targets: [target] }, player);
+		equal(player.hand.length, 1, "已执行摸牌");
+		equal(player.compareCalls.length, 0, exit + "时不再拼点");
+	}
 });
 await check("未来：移除重获不绕过每回合同名限次，缺席回合重置不滞留", async () => {
 	resetBoard();
@@ -1074,7 +1085,8 @@ await check("未来：更换武将清空 storage 后仍保留当前回合获得�
 });
 await check("宇宙：两个持有者弃宇事件嵌套时各触发一次", async () => {
 	resetBoard();
-	const first = makePlayer(), second = makePlayer();
+	const first = makePlayer({ controlQueue: ["执行额外回合"] });
+	const second = makePlayer({ controlQueue: ["执行额外回合"] });
 	game.players = [first, second];
 	for (const player of game.players) {
 		const yu = makeCard("sha", "club", 6);
@@ -1099,7 +1111,7 @@ await check("宇宙：两个持有者弃宇事件嵌套时各触发一次", asyn
 });
 await check("宇宙：额外回合直接使用本体 insertPhase，不包装事件内容", async () => {
 	resetBoard();
-	const player = makePlayer();
+	const player = makePlayer({ controlQueue: ["执行额外回合"] });
 	const yu = makeCard("sha", "club", 6);
 	yu.addGaintag("yzrmgsyuzhou_yu");
 	player.expansions = [yu];
@@ -1115,7 +1127,7 @@ await check("宇宙：额外回合直接使用本体 insertPhase，不包装事�
 });
 await check("宇宙：额外回合期间再次触发仍各安排一次", async () => {
 	resetBoard();
-	const player = makePlayer();
+	const player = makePlayer({ controlQueue: ["执行额外回合", "执行额外回合"] });
 	game.players = [player];
 	for (let round = 0; round < 2; round++) {
 		const yu = makeCard("sha", "club", 6);
