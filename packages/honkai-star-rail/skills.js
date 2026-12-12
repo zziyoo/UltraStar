@@ -1,5 +1,39 @@
 import { lib, game, ui, get, ai, _status } from "../../../../noname.js";
 
+function checkSummonResult(owner, removed = false) {
+	if (_status.over) return;
+	const mode = get.mode();
+	if (mode === "aozhan_rogue") {
+		game.checkResult();
+		return;
+	}
+	const me = game.me._trueMe || game.me;
+	const players = game.players.filter(current => !current.isDead() && !(current._trueMe && ["死龙", "小伊卡"].includes(current.name)));
+	if (mode === "doudizhu") {
+		if (!game.zhu) return;
+		if (game.zhu.isDead()) {
+			game.over(me !== game.zhu);
+		} else if (!players.some(current => current.identity === "fan" && current !== game.zhu)) {
+			game.over(me === game.zhu);
+		}
+		return;
+	}
+	if (mode !== "identity") {
+		const sides = new Set(game.players.concat(game.dead).filter(current => !(current._trueMe && ["死龙", "小伊卡"].includes(current.name))).map(current => current.side));
+		if (sides.size === 2 && !sides.has(undefined) && !sides.has(null) && sides.has(owner.side) && sides.has(me.side)) {
+			if (!players.some(current => current.side === owner.side)) {
+				game.over(me.side !== owner.side);
+				return;
+			}
+			if (!players.some(current => current.side !== owner.side)) {
+				game.over(me.side === owner.side);
+				return;
+			}
+		}
+	}
+	if (removed && typeof game.checkResult === "function") game.checkResult();
+}
+
 export const skills = {
 	lyshishang: {
 		audio: ["ext:奥特之星/assets/audio/shishang"],
@@ -1360,15 +1394,7 @@ export const skills = {
 					return silong && !silong.isDead();
 				},
 				async content(event, trigger, player) {
-					if (get.mode() === "aozhan_rogue") {
-						game.checkResult();
-						return;
-					}
-					const friendSide = player.side;
-					const enemiesAlive = game.players.filter(p => p.side !== friendSide && !p.isDead());
-					if (enemiesAlive.length === 0) {
-						game.over(true);
-					}
+					checkSummonResult(player);
 				},
 			},
 			xinrui: {
@@ -1709,18 +1735,7 @@ export const skills = {
 						game.dead.splice(deadIndex, 1);
 					}
 					player.remove();
-					if (get.mode() === "aozhan_rogue") {
-						game.checkResult();
-						return;
-					}
-					const friendSide = player.side;
-					const friendliesAlive = game.players.filter(p => p.side === friendSide && !p.isDead());
-					const enemiesAlive = game.players.filter(p => p.side !== friendSide && !p.isDead());
-					if (friendliesAlive.length === 0) {
-						game.over(false);
-					} else if (enemiesAlive.length === 0) {
-						game.over(true);
-					}
+					checkSummonResult(trigger.player, true);
 				},
 			},
 		},
@@ -2170,6 +2185,8 @@ export const skills = {
 		multitarget: true,
 		async content(event, trigger, player) {
 			const targets = event.targets.filter(target => target.isIn());
+			game.playSkillBgm("拂晓");
+			player.$skill("拂晓", "legend", "wood");
 			const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
 			const recipients = Array.from(new Set([...targets, player, ...(ika ? [ika] : [])]));
 			for (const current of recipients) {
@@ -2215,10 +2232,7 @@ export const skills = {
 					name: "雨过天晴",
 					content(storage, player) {
 						const entries = (player.storage.fjfuxiao_yuguotianqing ?? []);
-						return entries.map(entry => {
-							const owner = game.players.concat(game.dead).find(current => current.playerid === entry.owner);
-							return (owner ? get.translation(owner) + "：" : "") + "剩余" + entry.turns + "个回合" + (entry.hp ? "，体力上限+1" : "");
-						}).join("<br>");
+						return entries.map(entry => "剩余" + entry.turns + "个回合" + (entry.hp ? "，体力上限+1" : "")).join("<br>");
 					},
 				},
 				trigger: { global: ["phaseBefore", "logSkill", "useSkillAfter", "dieAfter"], player: "xykamuyuRecoverAfter" },
@@ -2229,7 +2243,7 @@ export const skills = {
 					if (player.name !== "小伊卡") return false;
 					const owner = player._trueMe;
 					if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) || !owner?.isIn() || !(owner && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === owner.playerid && entry.turns > 0)) || !player.hasSkill("xykapoai") || !owner.countMark("fjqiqing")) return false;
-					if (event.player !== owner || !event.skill || event.type === "global") return false;
+					if (event.player !== owner || !event.skill || event.type !== "player") return false;
 					const skill = event.sourceSkill || get.sourceSkillFor(event.skill) || event.skill;
 					if (skill === "fjqiqing" || skill.startsWith("fjqiqing_") || event.skill.startsWith("fjqiqing_") || event.skill.startsWith("fjfuxiao_yuguotianqing")) return false;
 					if (event.name === "logSkill") {
@@ -2376,13 +2390,20 @@ export const skills = {
 				forceOut: true,
 				trigger: { global: "dieAfter" },
 				filter(event, player) {
-					return player.name === "小伊卡" && game.players.includes(player) && event.player === player._trueMe;
+					const owner = player._trueMe;
+					if (player.name !== "小伊卡" || !game.players.includes(player) || !owner) return false;
+					return event.player === owner || (!_status.over && owner.isAlive() && get.mode() !== "identity");
 				},
 				async content(event, trigger, player) {
-					if (game.me === player) game.swapPlayerAuto(trigger.player);
+					const owner = player._trueMe;
+					if (trigger.player !== owner) {
+						checkSummonResult(owner);
+						return;
+					}
+					if (game.me === player) game.swapPlayerAuto(owner);
 					game.log(player, "因风堇死亡而移出游戏");
 					await game.removePlayerOL(player, { animate: false });
-					if (!_status.over && typeof game.checkResult === "function") game.checkResult();
+					checkSummonResult(owner, true);
 				},
 			},
 		},
