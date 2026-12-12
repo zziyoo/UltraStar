@@ -55,7 +55,7 @@ export default {
 	},
 	easterEgg_enabled: {
 		name: "彩蛋系统",
-		intro: "开启后，特定条件下会触发角色台词和音效",
+		intro: "开启后，特定条件下会触发角色台词和音效，部分彩蛋还会赠送装备、改变武将或调整体力",
 		init: true,
 	},
 	rogue_bgm_volume: createRogueVolumeConfig(),

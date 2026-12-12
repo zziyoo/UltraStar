@@ -22,6 +22,9 @@ const sameCamp = (a, b) => {
 	return typeof a.isFriendOf === "function" && a.isFriendOf(b);
 };
 
+// 对局中的公开反馈不能根据未亮明的身份分支。结算时仍按实际阵营判断。
+const canCheckCamp = (a, b) => get.mode() !== "identity" || (a.identityShown && b.identityShown);
+
 // 胜利彩蛋只认真正的阵营队友，不把独立身份或相同武将势力当成队友。
 const isMebiusTeammate = (a, b) => {
 	if (a === b) return false;
@@ -40,7 +43,9 @@ const weaponRepair = (callText, sameText, weapon) =>
 		const xinnuo = players[1];
 		petitioner.chat(callText);
 		await sleep(800);
-		if (sameCamp(petitioner, xinnuo)) {
+		if (!canCheckCamp(petitioner, xinnuo)) {
+			xinnuo.chat("……");
+		} else if (sameCamp(petitioner, xinnuo)) {
 			xinnuo.chat(sameText);
 			await sleep(800);
 			const card = game.createCard(weapon);
@@ -194,7 +199,7 @@ eggs.phase = [
 			await sleep(2000);
 			player.chat("盖亚！");
 			await sleep(1000);
-			await player.changeCharacter(["至高盖亚"]);
+			await player.reinitCharacter(this.player, this.to);
 		},
 	},
 ];
@@ -290,7 +295,7 @@ eggs.catalog = {
 			title: "北斗，你是否清醒",
 			characters: ["艾斯"],
 			triggerType: "damage",
-			triggerDescription: "艾斯对队友造成伤害时，队友有概率触发。",
+			triggerDescription: "艾斯对队友造成伤害时，队友有概率触发。身份模式下须双方身份已公开。",
 			hint: "打自己人？你是否清醒。",
 			content: ["北斗，你是否清醒"],
 		},
@@ -310,7 +315,7 @@ eggs.catalog = {
 			title: "大地与海洋并肩之时",
 			characters: ["盖亚", "阿古茹"],
 			triggerType: "phase",
-			triggerDescription: "盖亚的出牌阶段开始时，若阿古茹在场且双方同阵营，盖亚变为至高盖亚。",
+			triggerDescription: "盖亚的出牌阶段开始时，若阿古茹在场且双方同阵营，盖亚变为至高盖亚。身份模式下须双方身份已公开。",
 			hint: "当海洋之光与大地之光站到同一边时，新的姿态就会诞生。",
 			content: ["收下光芒吧，我梦", "盖亚！"],
 		},
@@ -322,7 +327,7 @@ eggs.catalog = {
 			title: "宁宁～车车～坏坏～修修～",
 			characters: ["玛薇卡", "希诺宁"],
 			triggerType: "gameStart",
-			triggerDescription: "玛薇卡与希诺宁同时登场时触发。",
+			triggerDescription: "玛薇卡与希诺宁同时登场时触发。身份模式下双方身份已公开且同阵营时才赠送装备。",
 			hint: "找一位锻造师，和一位总把车开坏的骑手。",
 			content: ["宁宁～车车～坏坏～修修～", "玛薇卡！！！这是最后一次了"],
 		},
@@ -332,7 +337,7 @@ eggs.catalog = {
 			title: "宁宁～枪枪～坏坏～修修～",
 			characters: ["恰斯卡", "希诺宁"],
 			triggerType: "gameStart",
-			triggerDescription: "恰斯卡与希诺宁同时登场时触发。",
+			triggerDescription: "恰斯卡与希诺宁同时登场时触发。身份模式下双方身份已公开且同阵营时才赠送装备。",
 			hint: "找一位锻造师，和一位总把枪用坏的射手。",
 			content: ["宁宁～枪枪～坏坏～修修～", "恰斯卡！！！这是最后一次了"],
 		},
@@ -520,7 +525,7 @@ eggs.init = function () {
 				if (egg.character) eggs.markEggCharacter(egg.id, egg.character);
 				break;
 			}
-			if (eggMatchPlayer(source, "艾斯") && source !== this && sameCamp(source, this) && Math.random() < 0.8) {
+			if (eggMatchPlayer(source, "艾斯") && source !== this && canCheckCamp(source, this) && sameCamp(source, this) && Math.random() < 0.8) {
 				this.chat("北斗，你是否清醒");
 				eggs.markDiscovered("ultraman_ace_beidou");
 				eggs.markEggCharacter("ultraman_ace_beidou", "艾斯");
@@ -644,8 +649,10 @@ eggs.init = function () {
 		game.addGlobalSkill("_wmEasterEggSkill");
 	}
 	if (!lib.skill._wmEasterEggPhase) {
+		const hasCharacter = (player, name) =>
+			((player.name1 ?? player.name) === name && !player.isUnseen?.(0)) || (player.name2 === name && !player.isUnseen?.(1));
 		const findPhaseAlly = (player, name) =>
-			game.players?.find(current => current !== player && current.isIn() && current.name === name && sameCamp(player, current)) ?? null;
+			game.players?.find(current => current !== player && current.isIn() && hasCharacter(current, name) && canCheckCamp(player, current) && sameCamp(player, current)) ?? null;
 		lib.skill._wmEasterEggPhase = {
 			trigger: { global: "phaseUseBegin" },
 			forced: true,
@@ -656,13 +663,13 @@ eggs.init = function () {
 				if (!lib.config.extension_奥特之星_easterEgg_enabled) return false;
 				const phaseEggs = lib._wmEasterEggs?.phase;
 				if (!phaseEggs?.length) return false;
-				return phaseEggs.some(egg => egg.player === player.name && !!findPhaseAlly(player, egg.ally));
+				return phaseEggs.some(egg => hasCharacter(player, egg.player) && !!findPhaseAlly(player, egg.ally));
 			},
 			async content(event, trigger, player) {
 				const phaseEggs = lib._wmEasterEggs?.phase;
 				if (!phaseEggs?.length) return;
 				for (const egg of phaseEggs) {
-					if (egg.player !== player.name) continue;
+					if (!hasCharacter(player, egg.player)) continue;
 					const ally = findPhaseAlly(player, egg.ally);
 					if (!ally || typeof egg.run !== "function") continue;
 					await egg.run(player, ally);

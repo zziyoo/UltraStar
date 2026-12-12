@@ -129,15 +129,17 @@ export function registerEquipmentSkills() {
 		forced: true,
 		trigger: { player: "useCard" },
 		filter(event, player) {
-			return _status.currentPhase === player && event.card;
+			if (_status.currentPhase !== player || !event.card) return false;
+			const phase = event.getParent("phaseUse", true);
+			if (!phase || phase.player !== player) return false;
+			// 同一回合的多个出牌阶段分别计数，截止当前用牌事件。
+			const count = player.getHistory("useCard", evt => evt.getParent("phaseUse", true) === phase, event).length;
+			return count > 0 && count % 3 === 0;
 		},
 		async content(event, trigger, player) {
-			const count = player.getAllHistory("useCard").length;
-			if (count % 3 === 0) {
-				await player.draw(1);
-				player.addTempSkill("xjcy_skill_effect", "phaseUseAfter");
-				player.addMark("xjcy_sha_count", 1, false);
-			}
+			await player.draw(1);
+			player.addTempSkill("xjcy_skill_effect");
+			player.addMark("xjcy_sha_count", 1, false);
 		},
 	};
 	lib.skill.xjcy_skill_effect = {
@@ -151,9 +153,7 @@ export function registerEquipmentSkills() {
 				}
 			},
 		},
-		trigger: { player: "phaseUseAfter" },
-		forced: true,
-		async content(event, trigger, player) {
+		onremove(player) {
 			player.removeMark("xjcy_sha_count", player.countMark("xjcy_sha_count"));
 		},
 	};
