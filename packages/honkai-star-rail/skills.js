@@ -1241,320 +1241,6 @@ export const skills = {
 			},
 		},
 	},
-	fjqiqing: {
-		trigger: { global: "recoverAfter" },
-		forced: true,
-		filter(event, player) {
-			return event.num > 0 && (event.source === player || (event.source?.name === "小伊卡" && event.source._trueMe === player));
-		},
-		async content(event, trigger, player) {
-			player.addMark("fjqiqing", trigger.num);
-		},
-		marktext: "虹",
-		intro: { content: "当前有#枚“虹”标记" },
-		group: ["fjqiqing_summon", "fjqiqing_return"],
-		subSkill: {
-			summon: {
-				trigger: { global: "phaseBefore", player: "enterGame" },
-				forced: true,
-				priority: 20,
-				filter(event, player) {
-					return (event.name !== "phase" || game.phaseNumber === 0) && !game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
-				},
-				async content(event, trigger, player) {
-					if (game.players.find(current => current.name === "小伊卡" && current._trueMe === player)) return;
-					const ika = await game.addPlayerOL(player, "小伊卡", null, true, { animate: false });
-					if (!ika) return;
-					game.broadcastAll((summon, owner) => {
-						summon._trueMe = owner;
-						summon.identity = owner.identity;
-						summon.side = owner.side;
-						summon.storage.xyka_resting = true;
-						summon.node.identity.firstChild.innerHTML = owner.node.identity.firstChild.innerHTML;
-						summon.node.identity.dataset.color = owner.node.identity.dataset.color;
-						summon.classList.add("out");
-					}, ika, player);
-					ika.update();
-					ika.addSkill("xykaqiyu_owner");
-					game.addGlobalSkill("autoswap");
-					game.log(player, "召唤了", ika, "进入休整状态");
-				},
-			},
-			return: {
-				trigger: { player: "phaseZhunbeiBegin" },
-				forced: true,
-				filter(event, player) {
-					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
-					return !!ika && ika.storage.xyka_resting;
-				},
-				async content(event, trigger, player) {
-					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
-					if (!ika || !ika.storage.xyka_resting) return;
-					game.broadcastAll(summon => {
-						summon.storage.xyka_resting = false;
-						summon.classList.remove("out");
-					}, ika);
-					if (ika.maxHp <= 0) await ika.gainMaxHp(1 - ika.maxHp);
-					if (ika.hp < ika.maxHp) await ika.recover({ num: ika.maxHp - ika.hp, nosource: true, nocard: true });
-					ika.update();
-					game.log(ika, "结束了休整状态");
-				},
-			},
-		},
-	},
-	fjrunze: {
-		enable: "phaseUse",
-		usable: 1,
-		filterTarget(card, player, target) {
-			return true;
-		},
-		selectTarget: [1, Infinity],
-		allowChooseAll: true,
-		multitarget: true,
-		async content(event, trigger, player) {
-			for (const target of event.targets) {
-				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
-			}
-		},
-		ai: {
-			order: 9,
-			result: {
-				player(player) {
-					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
-					return (ika && game.players.includes(ika) && ika.isIn() && !ika.storage.xyka_resting) && (player && (ika.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === player.playerid && entry.turns > 0)) && ika.hasSkill("xykapoai") && player.countMark("fjqiqing") && game.hasPlayer(target => target !== ika && get.damageEffect(target, ika, player) > 0) ? 1 : 0;
-				},
-				target(player, target) { return target.isDamaged() ? get.recoverEffect(target, player, target) : 0; },
-			},
-		},
-	},
-	fjfuxiao: {
-		enable: "phaseUse",
-		usable: 1,
-		filter(event, player) {
-			return !(player && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === player.playerid && entry.turns > 0)) && game.hasPlayer(target => target.name !== "小伊卡");
-		},
-		filterTarget(card, player, target) {
-			return target.name !== "小伊卡";
-		},
-		selectTarget: [1, Infinity],
-		allowChooseAll: true,
-		multitarget: true,
-		async content(event, trigger, player) {
-			const targets = event.targets.filter(target => target.isIn());
-			const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
-			const recipients = Array.from(new Set([...targets, player, ...(ika ? [ika] : [])]));
-			for (const current of recipients) {
-				const entries = (current.storage.fjfuxiao_yuguotianqing ?? []).filter(entry => entry.owner !== player.playerid);
-				game.broadcastAll((recipient, list) => {
-					recipient.storage.fjfuxiao_yuguotianqing = list;
-				}, current, [...entries, { owner: player.playerid, turns: 3, hp: false }]);
-				current.syncStorage("fjfuxiao_yuguotianqing");
-				current.markSkill("fjfuxiao_yuguotianqing");
-				current.addSkill("fjfuxiao_yuguotianqing");
-			}
-			player.disableSkill("fjfuxiao_yuguotianqing", "fjfuxiao");
-			for (const target of targets) {
-				if (!target.isIn()) continue;
-				const gain = target.gainMaxHp(1);
-				await gain;
-				if (gain.changedMaxHp > 0) {
-					const entries = (target.storage.fjfuxiao_yuguotianqing ?? []).map(entry => entry.owner === player.playerid ? { ...entry, hp: true } : entry);
-					game.broadcastAll((recipient, list) => {
-						recipient.storage.fjfuxiao_yuguotianqing = list;
-					}, target, entries);
-					target.syncStorage("fjfuxiao_yuguotianqing");
-					if (entries.length) target.markSkill("fjfuxiao_yuguotianqing");
-				}
-				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
-			}
-		},
-		ai: {
-			order: 10,
-			result: { target(player, target) { return target.isDamaged() ? 3 : 2; } },
-		},
-		subSkill: {
-			yuguotianqing: {
-				charlotte: true,
-				forced: true,
-				silent: true,
-				popup: false,
-				forceOut: true,
-				forceDie: true,
-				mark: true,
-				marktext: "晴",
-				intro: {
-					name: "雨过天晴",
-					content(storage, player) {
-						const entries = (player.storage.fjfuxiao_yuguotianqing ?? []);
-						return entries.map(entry => {
-							const owner = game.players.concat(game.dead).find(current => current.playerid === entry.owner);
-							return (owner ? get.translation(owner) + "：" : "") + "剩余" + entry.turns + "个回合" + (entry.hp ? "，体力上限+1" : "");
-						}).join("<br>");
-					},
-				},
-				trigger: { global: ["phaseBefore", "logSkill", "useSkillAfter", "dieAfter"], player: "xykamuyuRecoverAfter" },
-				filter(event, player, name) {
-					if (name === "dieAfter" && event.player === player) return (player.storage.fjfuxiao_yuguotianqing ?? []).length > 0;
-					if (name === "phaseBefore" || name === "dieAfter") return (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === event.player.playerid);
-					if (name === "xykamuyuRecoverAfter") return (player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) && (player._trueMe && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === player._trueMe.playerid && entry.turns > 0));
-					if (player.name !== "小伊卡") return false;
-					const owner = player._trueMe;
-					if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) || !owner?.isIn() || !(owner && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === owner.playerid && entry.turns > 0)) || !player.hasSkill("xykapoai") || !owner.countMark("fjqiqing")) return false;
-					if (event.player !== owner || !event.skill || event.type === "global") return false;
-					const skill = event.sourceSkill || get.sourceSkillFor(event.skill) || event.skill;
-					if (skill === "fjqiqing" || skill.startsWith("fjqiqing_") || event.skill.startsWith("fjqiqing_") || event.skill.startsWith("fjfuxiao_yuguotianqing")) return false;
-					if (event.name === "logSkill") {
-						const logged = event.log_event;
-						const active = logged?.name === "useSkill" ? logged : logged?.getParent("useSkill");
-						if (active && active.player === owner && active.skill === event.skill) return false;
-					}
-					return game.hasPlayer(current => current !== player);
-				},
-				async content(event, trigger, player) {
-					if (event.triggername === "phaseBefore" || event.triggername === "dieAfter") {
-						const expired = [];
-						const remaining = [];
-						for (const entry of (player.storage.fjfuxiao_yuguotianqing ?? [])) {
-							if (entry.owner !== trigger.player.playerid && !(event.triggername === "dieAfter" && trigger.player === player)) {
-								remaining.push(entry);
-								continue;
-							}
-							if (event.triggername === "dieAfter" || entry.turns <= 1) expired.push(entry);
-							else remaining.push({ ...entry, turns: entry.turns - 1 });
-						}
-						game.broadcastAll((recipient, list) => {
-							recipient.storage.fjfuxiao_yuguotianqing = list;
-						}, player, remaining);
-						player.syncStorage("fjfuxiao_yuguotianqing");
-						if (remaining.length) player.markSkill("fjfuxiao_yuguotianqing");
-						if (expired.some(entry => entry.owner === player.playerid)) player.enableSkill("fjfuxiao_yuguotianqing");
-						if (!remaining.length) player.removeSkill("fjfuxiao_yuguotianqing");
-						if (event.triggername === "phaseBefore" && player.isAlive()) {
-							for (const entry of expired) {
-								if (entry.hp && player.isAlive()) await player.loseMaxHp(1);
-							}
-						}
-						return;
-					}
-					if (event.triggername === "xykamuyuRecoverAfter") {
-						for (const target of trigger.targets ?? []) {
-							if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
-						}
-						return;
-					}
-					if (!lib.skill.fjfuxiao_yuguotianqing.filter(trigger, player, event.triggername)) return;
-					const owner = player._trueMe;
-					const limit = Math.max(1, Math.floor(owner.countMark("fjqiqing") / 2));
-					if (player.isUnderControl()) game.swapPlayerAuto(player);
-					const result = await player.chooseTarget({
-						prompt: "破霭：移除风堇一半的“虹”标记，令至多" + limit + "名其他角色各受到1点伤害",
-						selectTarget: [1, Math.min(limit, game.countPlayer(current => current !== player))],
-						filterTarget: (card, player, target) => player !== target,
-						ai: target => get.damageEffect(target, get.player(), get.player()),
-						allowChooseAll: true,
-					}).forResult();
-					if (result.bool && result.targets?.length && (player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) && player.hasSkill("xykapoai") && owner.isIn() && owner.countMark("fjqiqing")) {
-						await player.useSkill({ skill: "xykapoai", targets: result.targets, cards: [] });
-					}
-				},
-			},
-		},
-	},
-	xykamuyu: {
-		trigger: { global: "phaseEnd" },
-		filter(event, player) {
-			if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) return false;
-			const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
-			return game.hasPlayer(current => current !== player && changed.some(evt => evt.player === current));
-		},
-		async cost(event, trigger, player) {
-			const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
-			const targets = game.filterPlayer(current => current !== player && changed.some(evt => evt.player === current));
-			event.result = await player.chooseTarget({
-				prompt: "沐雨：令本回合体力值减少过的其他角色各回复1点体力，然后你失去1点体力",
-				selectTarget: [1, targets.length],
-				filterTarget: (card, current, target) => get.event().eligible.includes(target),
-				allowChooseAll: true,
-			}).set("eligible", targets)
-				.set("ai", target => {
-					const current = get.player();
-					const value = get.recoverEffect(target, current, current);
-					if (value <= 0) return value;
-					const owner = current._trueMe;
-					const extra = current.storage.fjfuxiao_yuguotianqing?.some(entry => entry.owner === owner?.playerid && entry.turns > 0) && target.getDamagedHp() >= 2 ? 1 : 0;
-					return value + extra - (ui.selected.targets.length ? 0 : current.hp <= 1 ? 1.5 : 0.5);
-				})
-				.forResult();
-		},
-		async content(event, trigger, player) {
-			for (const target of event.targets.sortBySeat()) {
-				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
-			}
-			await event.trigger("xykamuyuRecoverAfter");
-			if ((player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) await player.loseHp(1);
-		},
-		ai: { threaten: 2 },
-	},
-	xykapoai: {
-		multitarget: true,
-		async content(event, trigger, player) {
-			const owner = player._trueMe;
-			if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) || !owner?.isIn() || !owner.countMark("fjqiqing")) return;
-			const count = Math.max(1, Math.floor(owner.countMark("fjqiqing") / 2));
-			const targets = event.targets.filter(target => target !== player && target.isIn()).slice(0, count);
-			if (!targets.length) return;
-			owner.removeMark("fjqiqing", count);
-			for (const target of targets) {
-				if (target.isIn()) await target.damage({ num: 1, source: player, nocard: true });
-			}
-		},
-	},
-	xykaqiyu: {
-		trigger: { player: ["phaseUseBefore", "dieBefore"] },
-		forced: true,
-		priority: 15,
-		forceDie: true,
-		filter(event, player, name) {
-			if (player.name !== "小伊卡" || !player._trueMe || !(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) return false;
-			return name === "phaseUseBefore" || player._trueMe.isAlive();
-		},
-		async content(event, trigger, player) {
-			if (event.triggername === "phaseUseBefore") {
-				trigger.cancel();
-				return;
-			}
-			trigger.cancel();
-			game.broadcastAll(summon => {
-				summon.storage.xyka_resting = true;
-				summon.classList.add("out");
-			}, player);
-			const cards = player.getCards("hejsx");
-			if (cards.length) await player.discard(cards).set("includeOut", true).set("forceDie", true);
-			if (game.me === player && player._trueMe) game.swapPlayerAuto(player._trueMe);
-			game.log(player, "进入了休整状态");
-		},
-		subSkill: {
-			owner: {
-				charlotte: true,
-				forced: true,
-				silent: true,
-				popup: false,
-				forceDie: true,
-				forceOut: true,
-				trigger: { global: "dieAfter" },
-				filter(event, player) {
-					return player.name === "小伊卡" && game.players.includes(player) && event.player === player._trueMe;
-				},
-				async content(event, trigger, player) {
-					if (game.me === player) game.swapPlayerAuto(trigger.player);
-					game.log(player, "因风堇死亡而移出游戏");
-					await game.removePlayerOL(player, { animate: false });
-					if (!_status.over && typeof game.checkResult === "function") game.checkResult();
-				},
-			},
-		},
-	},
-
 	xdanchao: {
 		audio: ["ext:奥特之星/assets/audio/anchao1"],
 		trigger: { global: ["changeHp", "loseAfter", "cardsDiscardAfter", "loseAsyncAfter", "equipAfter"] },
@@ -1802,6 +1488,263 @@ export const skills = {
 					game.log(player, "的【幽蝶】效果生效，伤害+" + extra);
 				},
 			},
+		},
+	},
+	slyanxi: {
+		enable: "phaseUse",
+		usable: 4,
+		filter(event, player) {
+			if (player.name !== "死龙") return false;
+			if (!game.players.includes(player)) return false;
+			return true;
+		},
+		filterTarget(card, player, target) {
+			if (target === player) return false;
+			const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+			if (xiadie && target === xiadie) return false;
+			return true;
+		},
+		selectTarget: [1, Infinity],
+		allowChooseAll: true,
+		multitarget: true,
+		async content(event, trigger, player) {
+			const x = game.players.filter(p => !p.isDead()).length;
+			await player.loseHp(5 + x);
+			for (const t of event.targets) {
+				if (t.isAlive()) {
+					await t.damage(1, player);
+				}
+			}
+		},
+		ai: {
+			order: 11,
+			result: {
+				player(player) {
+					const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+					if (!xiadie) return -10;
+					const enemies = game.players.filter(p => {
+						if (p === player) return false;
+						if (xiadie && p === xiadie) return false;
+						if (get.attitude(xiadie, p) > 0) return false;
+						return true;
+					});
+					if (enemies.length === 0) return -10;
+					const x = game.players.filter(p => !p.isDead()).length;
+					if (player.getHp() <= 5 + x) return 1;
+					return enemies.length * 2;
+				},
+				target(player, target) {
+					if (target === player) return 0;
+					const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+					if (xiadie && target === xiadie) return 0;
+					if (!xiadie) return 0;
+					if (get.attitude(xiadie, target) > 0) return 0;
+					return -1;
+				},
+			},
+		},
+	},
+	slyinbi: {
+		trigger: { global: "damageBegin4" },
+		filter(event, player) {
+			if (player.name !== "死龙") return false;
+			if (!game.players.includes(player)) return false;
+			if (!event.player) return false;
+			if (event.player === player) return false;
+			if (event.player.name === "死龙") return false;
+			if (event.player.hp - event.num > 0) return false;
+			return true;
+		},
+		prompt(event, player) {
+			return `是否对 ${get.translation(event.player)} 发动【荫蔽】？`;
+		},
+		check(event, player) {
+			const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+			if (!xiadie) return false;
+			if (event.player === xiadie) return true;
+			const att = get.attitude(xiadie, event.player);
+			if (att <= 0) return false;
+			const reduceDamage = Math.max(0, event.num - event.player.hp + 1);
+			const damageX = 5 * reduceDamage;
+			if (player.getHp() <= damageX) return false;
+			return true;
+		},
+		async content(event, trigger, player) {
+			const reduceDamage = Math.max(0, trigger.num - trigger.player.hp + 1);
+			trigger.num -= reduceDamage;
+			const damageX = 5 * reduceDamage;
+			if (trigger.source?.isAlive()) {
+				await player.damage(damageX, trigger.source);
+			} else {
+				await player.damage(damageX);
+			}
+		},
+		ai: {
+			effect: {
+				target_use(card, player, target, current, isLink) {
+					if (target.name === "死龙" && target.hp - current <= 0) {
+						const xiadie = target._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+						if (xiadie && get.attitude(xiadie, player) > 0) {
+							return [0.5, 1];
+						}
+					}
+				},
+			},
+		},
+	},
+	slhuiyi: {
+		trigger: { player: ["dieBefore", "rest"] },
+		filter(event, player, name) {
+			if (player.name !== "死龙") return false;
+			if (name !== "rest" && !game.players.includes(player)) return false;
+			if (player.classList.contains("out")) return false;
+			if (name === "rest") return true;
+			return player.maxHp > 0;
+		},
+		forced: true,
+		forceDie: true,
+		forceOut: true,
+		priority: 15,
+		group: ["slhuiyi_phase", "slhuiyi_return", "slhuiyi_xiadieDie"],
+		async content(event, trigger, player) {
+			if (event.triggername === "rest") {
+				game.broadcastAll(p => {
+					p.classList.add("out");
+				}, player);
+				return;
+			}
+			trigger.cancel();
+			player.logSkill("slhuiyi");
+			const allCards = player.getCards("hej");
+			if (allCards.length > 0) {
+				await player.discard(allCards);
+				game.log(player, "弃置了区域内所有的牌");
+			}
+			player.setStorage("sl_phaseCount", 0);
+			player.storage.sl_resting = true;
+			const turnCount = player.getStorage("sl_turnCount", 0) + 1;
+			player.setStorage("sl_turnCount", turnCount);
+			game.log(player, `进入了休整状态（第${turnCount}次），回合数已清零`);
+			game.broadcastAll(p => {
+				p.classList.add("out");
+			}, player);
+		},
+		subSkill: {
+			phase: {
+				trigger: { player: "phaseAfter" },
+				forced: true,
+				forceDie: true,
+				filter(event, player) {
+					if (player.name !== "死龙") return false;
+					if (!game.players.includes(player)) return false;
+					return !player.storage.sl_resting;
+				},
+				async content(event, trigger, player) {
+					const phaseCount = player.getStorage("sl_phaseCount", 0) + 1;
+					player.setStorage("sl_phaseCount", phaseCount);
+					game.log(player, `已执行${phaseCount}个回合`);
+					if (phaseCount >= 3) {
+						player.setStorage("sl_phaseCount", 0);
+						player.setStorage("sl_turnCount", 0);
+						player.storage.sl_resting = false;
+						game.log(player, "已存在场上三个回合，即将死亡");
+						await player.die();
+					}
+				},
+			},
+			return: {
+				trigger: { player: "restEnd" },
+				forced: true,
+				locked: true,
+				charlotte: true,
+				silent: true,
+				forceDie: true,
+				forceOut: true,
+				filter(event, player) {
+					if (player.name !== "死龙") return false;
+					if (!game.players.includes(player)) return false;
+					return event.player === player;
+				},
+				async content(event, trigger, player) {
+					game.broadcastAll(p => {
+						p.classList.remove("out");
+					}, player);
+					await player.recover(player.maxHp - player.getHp());
+					player.storage.sl_resting = false;
+					game.log(player, "结束了休整状态，回复至满体力");
+				},
+			},
+			xiadieDie: {
+				trigger: { global: "dieAfter" },
+				forced: true,
+				forceDie: true,
+				forceOut: true,
+				filter(event, player) {
+					if (player.name !== "死龙") return false;
+					if (!game.players.includes(player)) return false;
+					if (!player.isAlive()) return false;
+					const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao")) ?? game.dead.find(p => p.hasSkill("xdanchao"));
+					if (!xiadie) return false;
+					return event.player === xiadie;
+				},
+				async content(event, trigger, player) {
+					if (player.storage.sl_resting) {
+						game.broadcastAll(p => {
+							p.classList.remove("out");
+						}, player);
+						player.setStorage("sl_phaseCount", 0);
+						player.setStorage("sl_turnCount", 0);
+						player.storage.sl_resting = false;
+						game.log(player, "因遐蝶死亡而退出休整状态并移出游戏");
+					} else {
+						game.log(player, "因遐蝶死亡而移出游戏");
+					}
+					await player.removeSkills("slyanxi", "slyinbi", "slhuiyi", "slcontrol");
+					const index = game.players.indexOf(player);
+					if (index !== -1) {
+						game.players.splice(index, 1);
+					}
+					const deadIndex = game.dead.indexOf(player);
+					if (deadIndex !== -1) {
+						game.dead.splice(deadIndex, 1);
+					}
+					player.remove();
+					if (get.mode() === "aozhan_rogue") {
+						game.checkResult();
+						return;
+					}
+					const friendSide = player.side;
+					const friendliesAlive = game.players.filter(p => p.side === friendSide && !p.isDead());
+					const enemiesAlive = game.players.filter(p => p.side !== friendSide && !p.isDead());
+					if (friendliesAlive.length === 0) {
+						game.over(false);
+					} else if (enemiesAlive.length === 0) {
+						game.over(true);
+					}
+				},
+			},
+		},
+	},
+	slcontrol: {
+		trigger: { player: ["phaseAfter", "dieAfter"] },
+		lastDo: true,
+		charlotte: true,
+		forceDie: true,
+		forced: true,
+		silent: true,
+		filter(event, player) {
+			return player.name === "死龙";
+		},
+		async content(event, trigger, player) {
+			await player.removeSkills("slcontrol");
+		},
+		onremove(player) {
+			if (player === game.me && player._trueMe) {
+				game.swapPlayerAuto(player._trueMe);
+				if (_status.auto) {
+					ui.click.auto();
+				}
+			}
 		},
 	},
 	hqchigui: {
@@ -2127,261 +2070,317 @@ export const skills = {
 			},
 		},
 	},
-	slyanxi: {
-		enable: "phaseUse",
-		usable: 4,
+	fjqiqing: {
+		trigger: { global: "recoverAfter" },
+		forced: true,
 		filter(event, player) {
-			if (player.name !== "死龙") return false;
-			if (!game.players.includes(player)) return false;
-			return true;
+			return event.num > 0 && (event.source === player || (event.source?.name === "小伊卡" && event.source._trueMe === player));
 		},
+		async content(event, trigger, player) {
+			player.addMark("fjqiqing", trigger.num);
+		},
+		marktext: "虹",
+		intro: { content: "当前有#枚“虹”标记" },
+		group: ["fjqiqing_summon", "fjqiqing_return"],
+		subSkill: {
+			summon: {
+				trigger: { global: "phaseBefore", player: "enterGame" },
+				forced: true,
+				priority: 20,
+				filter(event, player) {
+					return (event.name !== "phase" || game.phaseNumber === 0) && !game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
+				},
+				async content(event, trigger, player) {
+					if (game.players.find(current => current.name === "小伊卡" && current._trueMe === player)) return;
+					const ika = await game.addPlayerOL(player, "小伊卡", null, true, { animate: false });
+					if (!ika) return;
+					game.broadcastAll((summon, owner) => {
+						summon._trueMe = owner;
+						summon.identity = owner.identity;
+						summon.side = owner.side;
+						summon.storage.xyka_resting = true;
+						summon.node.identity.firstChild.innerHTML = owner.node.identity.firstChild.innerHTML;
+						summon.node.identity.dataset.color = owner.node.identity.dataset.color;
+						summon.classList.add("out");
+					}, ika, player);
+					ika.update();
+					ika.addSkill("xykaqiyu_owner");
+					game.addGlobalSkill("autoswap");
+					game.log(player, "召唤了", ika, "进入休整状态");
+				},
+			},
+			return: {
+				trigger: { player: "phaseZhunbeiBegin" },
+				forced: true,
+				filter(event, player) {
+					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
+					return !!ika && ika.storage.xyka_resting;
+				},
+				async content(event, trigger, player) {
+					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
+					if (!ika || !ika.storage.xyka_resting) return;
+					game.broadcastAll(summon => {
+						summon.storage.xyka_resting = false;
+						summon.classList.remove("out");
+					}, ika);
+					if (ika.maxHp <= 0) await ika.gainMaxHp(1 - ika.maxHp);
+					if (ika.hp < ika.maxHp) await ika.recover({ num: ika.maxHp - ika.hp, nosource: true, nocard: true });
+					ika.update();
+					game.log(ika, "结束了休整状态");
+				},
+			},
+		},
+	},
+	fjrunze: {
+		enable: "phaseUse",
+		usable: 1,
 		filterTarget(card, player, target) {
-			if (target === player) return false;
-			const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
-			if (xiadie && target === xiadie) return false;
 			return true;
 		},
 		selectTarget: [1, Infinity],
 		allowChooseAll: true,
 		multitarget: true,
 		async content(event, trigger, player) {
-			const x = game.players.filter(p => !p.isDead()).length;
-			await player.loseHp(5 + x);
-			for (const t of event.targets) {
-				if (t.isAlive()) {
-					await t.damage(1, player);
-				}
+			for (const target of event.targets) {
+				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
 			}
 		},
 		ai: {
-			order: 11,
+			order: 9,
 			result: {
 				player(player) {
-					const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
-					if (!xiadie) return -10;
-					const enemies = game.players.filter(p => {
-						if (p === player) return false;
-						if (xiadie && p === xiadie) return false;
-						if (get.attitude(xiadie, p) > 0) return false;
-						return true;
-					});
-					if (enemies.length === 0) return -10;
-					const x = game.players.filter(p => !p.isDead()).length;
-					if (player.getHp() <= 5 + x) return 1;
-					return enemies.length * 2;
+					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
+					return (ika && game.players.includes(ika) && ika.isIn() && !ika.storage.xyka_resting) && (player && (ika.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === player.playerid && entry.turns > 0)) && ika.hasSkill("xykapoai") && player.countMark("fjqiqing") && game.hasPlayer(target => target !== ika && get.damageEffect(target, ika, player) > 0) ? 1 : 0;
 				},
-				target(player, target) {
-					if (target === player) return 0;
-					const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
-					if (xiadie && target === xiadie) return 0;
-					if (!xiadie) return 0;
-					if (get.attitude(xiadie, target) > 0) return 0;
-					return -1;
-				},
+				target(player, target) { return target.isDamaged() ? get.recoverEffect(target, player, target) : 0; },
 			},
 		},
 	},
-	slyinbi: {
-		trigger: { global: "damageBegin4" },
+	fjfuxiao: {
+		enable: "phaseUse",
+		usable: 1,
 		filter(event, player) {
-			if (player.name !== "死龙") return false;
-			if (!game.players.includes(player)) return false;
-			if (!event.player) return false;
-			if (event.player === player) return false;
-			if (event.player.name === "死龙") return false;
-			if (event.player.hp - event.num > 0) return false;
-			return true;
+			return !(player && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === player.playerid && entry.turns > 0)) && game.hasPlayer(target => target.name !== "小伊卡");
 		},
-		prompt(event, player) {
-			return `是否对 ${get.translation(event.player)} 发动【荫蔽】？`;
+		filterTarget(card, player, target) {
+			return target.name !== "小伊卡";
 		},
-		check(event, player) {
-			const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
-			if (!xiadie) return false;
-			if (event.player === xiadie) return true;
-			const att = get.attitude(xiadie, event.player);
-			if (att <= 0) return false;
-			const reduceDamage = Math.max(0, event.num - event.player.hp + 1);
-			const damageX = 5 * reduceDamage;
-			if (player.getHp() <= damageX) return false;
-			return true;
-		},
+		selectTarget: [1, Infinity],
+		allowChooseAll: true,
+		multitarget: true,
 		async content(event, trigger, player) {
-			const reduceDamage = Math.max(0, trigger.num - trigger.player.hp + 1);
-			trigger.num -= reduceDamage;
-			const damageX = 5 * reduceDamage;
-			if (trigger.source?.isAlive()) {
-				await player.damage(damageX, trigger.source);
-			} else {
-				await player.damage(damageX);
+			const targets = event.targets.filter(target => target.isIn());
+			const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
+			const recipients = Array.from(new Set([...targets, player, ...(ika ? [ika] : [])]));
+			for (const current of recipients) {
+				const entries = (current.storage.fjfuxiao_yuguotianqing ?? []).filter(entry => entry.owner !== player.playerid);
+				game.broadcastAll((recipient, list) => {
+					recipient.storage.fjfuxiao_yuguotianqing = list;
+				}, current, [...entries, { owner: player.playerid, turns: 3, hp: false }]);
+				current.syncStorage("fjfuxiao_yuguotianqing");
+				current.markSkill("fjfuxiao_yuguotianqing");
+				current.addSkill("fjfuxiao_yuguotianqing");
+			}
+			player.disableSkill("fjfuxiao_yuguotianqing", "fjfuxiao");
+			for (const target of targets) {
+				if (!target.isIn()) continue;
+				const gain = target.gainMaxHp(1);
+				await gain;
+				if (gain.changedMaxHp > 0) {
+					const entries = (target.storage.fjfuxiao_yuguotianqing ?? []).map(entry => entry.owner === player.playerid ? { ...entry, hp: true } : entry);
+					game.broadcastAll((recipient, list) => {
+						recipient.storage.fjfuxiao_yuguotianqing = list;
+					}, target, entries);
+					target.syncStorage("fjfuxiao_yuguotianqing");
+					if (entries.length) target.markSkill("fjfuxiao_yuguotianqing");
+				}
+				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
 			}
 		},
 		ai: {
-			effect: {
-				target_use(card, player, target, current, isLink) {
-					if (target.name === "死龙" && target.hp - current <= 0) {
-						const xiadie = target._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
-						if (xiadie && get.attitude(xiadie, player) > 0) {
-							return [0.5, 1];
+			order: 10,
+			result: { target(player, target) { return target.isDamaged() ? 3 : 2; } },
+		},
+		subSkill: {
+			yuguotianqing: {
+				charlotte: true,
+				forced: true,
+				silent: true,
+				popup: false,
+				forceOut: true,
+				forceDie: true,
+				mark: true,
+				marktext: "晴",
+				intro: {
+					name: "雨过天晴",
+					content(storage, player) {
+						const entries = (player.storage.fjfuxiao_yuguotianqing ?? []);
+						return entries.map(entry => {
+							const owner = game.players.concat(game.dead).find(current => current.playerid === entry.owner);
+							return (owner ? get.translation(owner) + "：" : "") + "剩余" + entry.turns + "个回合" + (entry.hp ? "，体力上限+1" : "");
+						}).join("<br>");
+					},
+				},
+				trigger: { global: ["phaseBefore", "logSkill", "useSkillAfter", "dieAfter"], player: "xykamuyuRecoverAfter" },
+				filter(event, player, name) {
+					if (name === "dieAfter" && event.player === player) return (player.storage.fjfuxiao_yuguotianqing ?? []).length > 0;
+					if (name === "phaseBefore" || name === "dieAfter") return (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === event.player.playerid);
+					if (name === "xykamuyuRecoverAfter") return (player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) && (player._trueMe && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === player._trueMe.playerid && entry.turns > 0));
+					if (player.name !== "小伊卡") return false;
+					const owner = player._trueMe;
+					if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) || !owner?.isIn() || !(owner && (player.storage.fjfuxiao_yuguotianqing ?? []).some(entry => entry.owner === owner.playerid && entry.turns > 0)) || !player.hasSkill("xykapoai") || !owner.countMark("fjqiqing")) return false;
+					if (event.player !== owner || !event.skill || event.type === "global") return false;
+					const skill = event.sourceSkill || get.sourceSkillFor(event.skill) || event.skill;
+					if (skill === "fjqiqing" || skill.startsWith("fjqiqing_") || event.skill.startsWith("fjqiqing_") || event.skill.startsWith("fjfuxiao_yuguotianqing")) return false;
+					if (event.name === "logSkill") {
+						const logged = event.log_event;
+						const active = logged?.name === "useSkill" ? logged : logged?.getParent("useSkill");
+						if (active && active.player === owner && active.skill === event.skill) return false;
+					}
+					return game.hasPlayer(current => current !== player);
+				},
+				async content(event, trigger, player) {
+					if (event.triggername === "phaseBefore" || event.triggername === "dieAfter") {
+						const expired = [];
+						const remaining = [];
+						for (const entry of (player.storage.fjfuxiao_yuguotianqing ?? [])) {
+							if (entry.owner !== trigger.player.playerid && !(event.triggername === "dieAfter" && trigger.player === player)) {
+								remaining.push(entry);
+								continue;
+							}
+							if (event.triggername === "dieAfter" || entry.turns <= 1) expired.push(entry);
+							else remaining.push({ ...entry, turns: entry.turns - 1 });
 						}
+						game.broadcastAll((recipient, list) => {
+							recipient.storage.fjfuxiao_yuguotianqing = list;
+						}, player, remaining);
+						player.syncStorage("fjfuxiao_yuguotianqing");
+						if (remaining.length) player.markSkill("fjfuxiao_yuguotianqing");
+						if (expired.some(entry => entry.owner === player.playerid)) player.enableSkill("fjfuxiao_yuguotianqing");
+						if (!remaining.length) player.removeSkill("fjfuxiao_yuguotianqing");
+						if (event.triggername === "phaseBefore" && player.isAlive()) {
+							for (const entry of expired) {
+								if (entry.hp && player.isAlive()) await player.loseMaxHp(1);
+							}
+						}
+						return;
+					}
+					if (event.triggername === "xykamuyuRecoverAfter") {
+						for (const target of trigger.targets ?? []) {
+							if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
+						}
+						return;
+					}
+					if (!lib.skill.fjfuxiao_yuguotianqing.filter(trigger, player, event.triggername)) return;
+					const owner = player._trueMe;
+					const limit = Math.max(1, Math.floor(owner.countMark("fjqiqing") / 2));
+					if (player.isUnderControl()) game.swapPlayerAuto(player);
+					const result = await player.chooseTarget({
+						prompt: "破霭：移除风堇一半的“虹”标记，令至多" + limit + "名其他角色各受到1点伤害",
+						selectTarget: [1, Math.min(limit, game.countPlayer(current => current !== player))],
+						filterTarget: (card, player, target) => player !== target,
+						ai: target => get.damageEffect(target, get.player(), get.player()),
+						allowChooseAll: true,
+					}).forResult();
+					if (result.bool && result.targets?.length && (player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) && player.hasSkill("xykapoai") && owner.isIn() && owner.countMark("fjqiqing")) {
+						await player.useSkill({ skill: "xykapoai", targets: result.targets, cards: [] });
 					}
 				},
 			},
 		},
 	},
-	slhuiyi: {
-		trigger: { player: ["dieBefore", "rest"] },
-		filter(event, player, name) {
-			if (player.name !== "死龙") return false;
-			if (name !== "rest" && !game.players.includes(player)) return false;
-			if (player.classList.contains("out")) return false;
-			if (name === "rest") return true;
-			return player.maxHp > 0;
+	xykamuyu: {
+		trigger: { global: "phaseEnd" },
+		filter(event, player) {
+			if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) return false;
+			const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
+			return game.hasPlayer(current => current !== player && changed.some(evt => evt.player === current));
 		},
-		forced: true,
-		forceDie: true,
-		forceOut: true,
-		priority: 15,
-		group: ["slhuiyi_phase", "slhuiyi_return", "slhuiyi_xiadieDie"],
+		async cost(event, trigger, player) {
+			const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
+			const targets = game.filterPlayer(current => current !== player && changed.some(evt => evt.player === current));
+			event.result = await player.chooseTarget({
+				prompt: "沐雨：令本回合体力值减少过的其他角色各回复1点体力，然后你失去1点体力",
+				selectTarget: [1, targets.length],
+				filterTarget: (card, current, target) => get.event().eligible.includes(target),
+				allowChooseAll: true,
+			}).set("eligible", targets)
+				.set("ai", target => {
+					const current = get.player();
+					const value = get.recoverEffect(target, current, current);
+					if (value <= 0) return value;
+					const owner = current._trueMe;
+					const extra = current.storage.fjfuxiao_yuguotianqing?.some(entry => entry.owner === owner?.playerid && entry.turns > 0) && target.getDamagedHp() >= 2 ? 1 : 0;
+					return value + extra - (ui.selected.targets.length ? 0 : current.hp <= 1 ? 1.5 : 0.5);
+				})
+				.forResult();
+		},
 		async content(event, trigger, player) {
-			if (event.triggername === "rest") {
-				game.broadcastAll(p => {
-					p.classList.add("out");
-				}, player);
+			for (const target of event.targets.sortBySeat()) {
+				if (target.isIn() && target.isDamaged()) await target.recover({ num: 1, source: player });
+			}
+			await event.trigger("xykamuyuRecoverAfter");
+			if ((player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) await player.loseHp(1);
+		},
+		ai: { threaten: 2 },
+	},
+	xykapoai: {
+		multitarget: true,
+		async content(event, trigger, player) {
+			const owner = player._trueMe;
+			if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting) || !owner?.isIn() || !owner.countMark("fjqiqing")) return;
+			const count = Math.max(1, Math.floor(owner.countMark("fjqiqing") / 2));
+			const targets = event.targets.filter(target => target !== player && target.isIn()).slice(0, count);
+			if (!targets.length) return;
+			owner.removeMark("fjqiqing", count);
+			for (const target of targets) {
+				if (target.isIn()) await target.damage({ num: 1, source: player, nocard: true });
+			}
+		},
+	},
+	xykaqiyu: {
+		trigger: { player: ["phaseUseBefore", "dieBefore"] },
+		forced: true,
+		priority: 15,
+		forceDie: true,
+		filter(event, player, name) {
+			if (player.name !== "小伊卡" || !player._trueMe || !(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) return false;
+			return name === "phaseUseBefore" || player._trueMe.isAlive();
+		},
+		async content(event, trigger, player) {
+			if (event.triggername === "phaseUseBefore") {
+				trigger.cancel();
 				return;
 			}
 			trigger.cancel();
-			player.logSkill("slhuiyi");
-			const allCards = player.getCards("hej");
-			if (allCards.length > 0) {
-				await player.discard(allCards);
-				game.log(player, "弃置了区域内所有的牌");
-			}
-			player.setStorage("sl_phaseCount", 0);
-			player.storage.sl_resting = true;
-			const turnCount = player.getStorage("sl_turnCount", 0) + 1;
-			player.setStorage("sl_turnCount", turnCount);
-			game.log(player, `进入了休整状态（第${turnCount}次），回合数已清零`);
-			game.broadcastAll(p => {
-				p.classList.add("out");
+			game.broadcastAll(summon => {
+				summon.storage.xyka_resting = true;
+				summon.classList.add("out");
 			}, player);
+			const cards = player.getCards("hejsx");
+			if (cards.length) await player.discard(cards).set("includeOut", true).set("forceDie", true);
+			if (game.me === player && player._trueMe) game.swapPlayerAuto(player._trueMe);
+			game.log(player, "进入了休整状态");
 		},
 		subSkill: {
-			phase: {
-				trigger: { player: "phaseAfter" },
-				forced: true,
-				forceDie: true,
-				filter(event, player) {
-					if (player.name !== "死龙") return false;
-					if (!game.players.includes(player)) return false;
-					return !player.storage.sl_resting;
-				},
-				async content(event, trigger, player) {
-					const phaseCount = player.getStorage("sl_phaseCount", 0) + 1;
-					player.setStorage("sl_phaseCount", phaseCount);
-					game.log(player, `已执行${phaseCount}个回合`);
-					if (phaseCount >= 3) {
-						player.setStorage("sl_phaseCount", 0);
-						player.setStorage("sl_turnCount", 0);
-						player.storage.sl_resting = false;
-						game.log(player, "已存在场上三个回合，即将死亡");
-						await player.die();
-					}
-				},
-			},
-			return: {
-				trigger: { player: "restEnd" },
-				forced: true,
-				locked: true,
+			owner: {
 				charlotte: true,
-				silent: true,
-				forceDie: true,
-				forceOut: true,
-				filter(event, player) {
-					if (player.name !== "死龙") return false;
-					if (!game.players.includes(player)) return false;
-					return event.player === player;
-				},
-				async content(event, trigger, player) {
-					game.broadcastAll(p => {
-						p.classList.remove("out");
-					}, player);
-					await player.recover(player.maxHp - player.getHp());
-					player.storage.sl_resting = false;
-					game.log(player, "结束了休整状态，回复至满体力");
-				},
-			},
-			xiadieDie: {
-				trigger: { global: "dieAfter" },
 				forced: true,
+				silent: true,
+				popup: false,
 				forceDie: true,
 				forceOut: true,
+				trigger: { global: "dieAfter" },
 				filter(event, player) {
-					if (player.name !== "死龙") return false;
-					if (!game.players.includes(player)) return false;
-					if (!player.isAlive()) return false;
-					const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao")) ?? game.dead.find(p => p.hasSkill("xdanchao"));
-					if (!xiadie) return false;
-					return event.player === xiadie;
+					return player.name === "小伊卡" && game.players.includes(player) && event.player === player._trueMe;
 				},
 				async content(event, trigger, player) {
-					if (player.storage.sl_resting) {
-						game.broadcastAll(p => {
-							p.classList.remove("out");
-						}, player);
-						player.setStorage("sl_phaseCount", 0);
-						player.setStorage("sl_turnCount", 0);
-						player.storage.sl_resting = false;
-						game.log(player, "因遐蝶死亡而退出休整状态并移出游戏");
-					} else {
-						game.log(player, "因遐蝶死亡而移出游戏");
-					}
-					await player.removeSkills("slyanxi", "slyinbi", "slhuiyi", "slcontrol");
-					const index = game.players.indexOf(player);
-					if (index !== -1) {
-						game.players.splice(index, 1);
-					}
-					const deadIndex = game.dead.indexOf(player);
-					if (deadIndex !== -1) {
-						game.dead.splice(deadIndex, 1);
-					}
-					player.remove();
-					if (get.mode() === "aozhan_rogue") {
-						game.checkResult();
-						return;
-					}
-					const friendSide = player.side;
-					const friendliesAlive = game.players.filter(p => p.side === friendSide && !p.isDead());
-					const enemiesAlive = game.players.filter(p => p.side !== friendSide && !p.isDead());
-					if (friendliesAlive.length === 0) {
-						game.over(false);
-					} else if (enemiesAlive.length === 0) {
-						game.over(true);
-					}
+					if (game.me === player) game.swapPlayerAuto(trigger.player);
+					game.log(player, "因风堇死亡而移出游戏");
+					await game.removePlayerOL(player, { animate: false });
+					if (!_status.over && typeof game.checkResult === "function") game.checkResult();
 				},
 			},
-		},
-	},
-	slcontrol: {
-		trigger: { player: ["phaseAfter", "dieAfter"] },
-		lastDo: true,
-		charlotte: true,
-		forceDie: true,
-		forced: true,
-		silent: true,
-		filter(event, player) {
-			return player.name === "死龙";
-		},
-		async content(event, trigger, player) {
-			await player.removeSkills("slcontrol");
-		},
-		onremove(player) {
-			if (player === game.me && player._trueMe) {
-				game.swapPlayerAuto(player._trueMe);
-				if (_status.auto) {
-					ui.click.auto();
-				}
-			}
 		},
 	},
 };
