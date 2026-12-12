@@ -1027,7 +1027,7 @@ check("深渊词缀配置：池子项数、技能本体、双键翻译与承载�
 	assert(pool.length >= 9, `词缀池至少要 9 个（深渊·禁欲已删除），实际 ${pool.length}`);
 	assertEqual(new Set(pool.map(item => item.id)).size, pool.length, "词缀 id 不能重复");
 	assertEqual(abyssConfig.ABYSS_START_LEVEL, 1, "深渊化起始层（第 1 层起即可随机）");
-	assertEqual(abyssConfig.ABYSS_FULL_LEVEL, 100, "满层（必定拿到 1 个的层数）");
+	assertEqual(abyssConfig.ABYSS_FULL_LEVEL, 50, "满层（必定拿到 1 个的层数）");
 	for (const item of pool) {
 		const info = modeConfig.skill[item.id];
 		assert(info, `${item.id} 应随模式注册`);

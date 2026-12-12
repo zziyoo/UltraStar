@@ -120,6 +120,7 @@ const state = await load("src/rogue/state.js");
 const shop = await load("src/rogue/shop.js");
 const skillPool = await load("src/rogue/skillPool.js");
 const skillCompat = await load("src/rogue/skillCompat.js");
+const { skillGate } = await load("src/rogue/runtime.js");
 const stagesData = await load("src/rogue/data/challengeStages.js");
 const combosData = await load("src/rogue/data/challengeCombos.js");
 const enemy = await load("src/rogue/enemy.js");
@@ -255,9 +256,10 @@ check("兼容性校验层：明确禁止 / 明确允许 / 规则命中 / 定义�
 
 check("不兼容技能不会进商店：主公技与角色专属技能都拿不到候选", () => {
 	const deniedIds = ["mcpsongwei", "xdanchao", "slyanxi", "zggylianshuai"];
-	const keptIds = ["yaoyaoyi", "mcpxingshang", "mcpfangzhu", "djqiangli"];
+	const keptIds = ["yaoyaoyi", "mcpxingshang", "mcpfangzhu", "djsj"];
 	// 这些技能本来就在作者上架清单里（xdanchao 等），这里确认它们一个都没漏进池
 	const ids = new Set(skillPool.getShopPool().map(item => item.id));
+	assert(!ids.has("djqiangli"), "迪迦的强力形态由 djsj 派生，不独立上架");
 	for (const id of deniedIds) {
 		assert(!ids.has(id), `肉鸽不兼容技能不得上架：${id}`);
 		assert(skillCompat.ROGUE_SKILL_DENY.has(id), `${id} 必须在明确禁止名单里（不许靠规则碰巧命中）`);
@@ -271,6 +273,26 @@ check("不兼容技能不会进商店：主公技与角色专属技能都拿不�
 	assert(!after.has("mcpsongwei"), "从武将技能这条路进来也要过兼容校验");
 	delete lib.character["挂主公技的"];
 	return `禁 ${deniedIds.length} 条 / 留 ${keptIds.length} 条`;
+});
+
+check("小伊卡【破霭】保留技能定义，但不进入商店、旧候选或 Boss 复制列表", () => {
+	const id = "xykapoai";
+	assert(typeof lib.skill[id]?.content === "function", "小伊卡仍应能通过拂晓调用破霭");
+	assert(!rogueSkills.pool.some(item => item.id === id), "分包清单不应单独上架破霭");
+	// 让可用角色带上此技能，防止仅从分包清单剔除后又经角色表入池。
+	lib.character["破霭测试将"] = { skills: [id, "djqiangli"] };
+	try {
+		assert(!skillPool.getShopPool().some(item => item.id === id), "角色表不得重新引入破霭");
+		const donor = enemy.getBossSkillDonorCandidates("测试Boss").find(item => item.id === "破霭测试将");
+		assertEqual(donor?.skills.join(","), "djqiangli", "Boss 排除破霭，保留同时是初始技能的派生技");
+		const run = state.createRun(cfg.RUN_MODE.challenge, "迪迦", NOW);
+		run.shopOffers = [{ id, price: 50, sold: false }];
+		assertEqual(state.normalizeRun(run, skillGate).shopOffers.length, 0, "读档应清掉旧候选");
+		const result = shop.buySkill(run, id, null, skillGate);
+		assert(!result.ok && result.error.includes("下架"), "未经清洗的旧候选也应拒绝购买");
+	} finally {
+		delete lib.character["破霭测试将"];
+	}
 });
 
 // ---------------------------------------------------------------- 2. 爻疑的全局 UI 覆盖

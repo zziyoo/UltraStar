@@ -27,7 +27,7 @@ import { BOSS_AFFIX_TAG } from "./endless/abyssConfig.js";
 import { BOSS_EXTRA_AFFIXES, BOSS_PITY_BATTLES, BOSS_RUN_RATE, BOSS_SKILL_DONOR_COUNT, CHALLENGE_COMBO_LEVELS, CHALLENGE_STAGE_LEVELS, CHALLENGE_TOTAL_LEVELS, RUN_MODE, STAT_IDS } from "./config.js";
 import { drawChallengeStageIds } from "./data/challengeStages.js";
 import { drawChallengeComboIds } from "./data/challengeCombos.js";
-import { getBannedCharacterIds, isRogueSkillAllowed, skillsOf } from "./skillPool.js";
+import { getBannedCharacterIds, passesRogueSkillFilters, skillsOf } from "./skillPool.js";
 
 /** 单项属性上限，与 data/stats.js 各属性的 maxLevel 一致 */
 export const ENEMY_STAT_MAX = 10;
@@ -276,7 +276,7 @@ function isBossSkillDonorBlocked(id, info, banned) {
 /**
  * 「别的角色」资格池：除 Boss 本人外的全部可用来源——**禁将角色不供能**（禁将名单与商店同一份
  * `getBannedCharacterIds`，任一模式禁过就算禁将）。
- * 这里**只看身份类闸门，不碰技能表**：技能兼容性校验（`isRogueSkillAllowed`）是全链最贵的一步
+ * 这里**只看身份类闸门，不碰技能表**：技能兼容性校验是全链最贵的一步
  * （要扫技能定义的源码），留到随机顺序定下来之后、只对真正会被抽中的前几名按需做——见
  * `pickBossSkillDonors`。禁将只看**来源武将本身**（`isBossSkillDonorBlocked` 已经拦下禁将来源，
  * 所以这里不再逐条查技能属于不属于别的禁将角色——那是商店的口径，共享技能会因为「别人也拥有」被连带误杀）。
@@ -294,8 +294,8 @@ export function getBossSkillDonorIdPool(bossId) {
 }
 
 /**
- * 单个来源角色的可用技能表：每条技能都要过兼容性校验（`isRogueSkillAllowed`，与商城同一道安全闸），
- * 一条可用技能都没有的角色当不了来源。stats 传入时顺带累计「真查过多少条技能」供性能日志用。
+ * 直接读取来源角色的初始技能。按 getDerivedOnlySkills 的定义，这些技能一定不属于纯派生技，
+ * 无需再遍历全库确认。其余校验与商店共用，stats 记录实际检查的技能条数。
  */
 function usableDonorSkills(id, stats = null) {
 	const skills = [];
@@ -306,7 +306,7 @@ function usableDonorSkills(id, stats = null) {
 		if (stats) {
 			stats.checked++;
 		}
-		if (isRogueSkillAllowed(skill)) {
+		if (passesRogueSkillFilters(skill)) {
 			skills.push(skill);
 		}
 	}
@@ -377,7 +377,7 @@ export function pickBossSkillDonors(bossId, rng = Math.random, count = BOSS_SKIL
  *   · 额外获得另外三个不同角色（不与 Boss 本体重复）的全部技能，全部随阵容落盘、
  *     由 battle.js 的 grantSkills 真正挂到 Player 上（不是 UI 摆设）；
  *     （来源角色的两道闸：forbidai / isAiForbidden 的角色不当来源（Boss 由 AI 操控），
- *      禁将角色同样不当来源；每条技能还要过 isRogueSkillAllowed——禁将只卡来源武将本身）
+ *      禁将角色同样不当来源；每条技能还要过本体和肉鸽兼容性校验——禁将只卡来源武将本身）
  *   · 深渊强化 = 当前关卡正常计算的那一份 + Boss 固定追加的 BOSS_EXTRA_AFFIXES 个
  *     （appendAbyssAffixes 不放回，追加的永远是新的强化）；
  *     座位优先级：玩家欠下的债 > Boss 固定追加 > 常规随机——债务把通用池占满时让位的是
