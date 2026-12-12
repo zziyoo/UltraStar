@@ -2052,7 +2052,7 @@ await check("奇物商店概率：30% 基础 + 黄金罗盘 10 个百分点 = 40
 	click("商店");
 	const text = screenText();
 	assert(text.includes("有 40% 概率刷新候选"), `罗盘叠加后 UI 显示 40%：${text.slice(0, 400)}`);
-	assertEqual(Math.round((cfg.CURIO_SHOP_RATE + 0.1) * 100), 35, "叠加口径 = 百分点相加（只掷一次，见 rogue.test 的边界用例）");
+	assertEqual(Math.round(curioManager.getCurioShopChance(lib.storage.rogueSlots[0]) * 100), 40, "结算概率应与商店显示的 40% 一致");
 	return "基础 30% + 罗盘 10 = UI 40%";
 });
 
@@ -2427,7 +2427,8 @@ await check("脏存档：修复并提示，而不是崩溃", async () => {
 	assert(notice.includes("存档读取提示"), `应先给出提示：${notice}`);
 	click("确定");
 	const text = screenText();
-	assertEqual((text.match(/空存档/g) ?? []).length, cfg.SLOT_COUNT, `确认后应渲染 6 个空槽：${text}`);
+	assert(text.includes("高版本存档（只读）"), "高版本槽不可按空档覆盖");
+	assertEqual((text.match(/空存档/g) ?? []).length, cfg.SLOT_COUNT - 1, `剩余槽位应为空：${text}`);
 	return "提示 + 渲染 6 槽";
 });
 

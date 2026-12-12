@@ -119,6 +119,7 @@ function leaveMode() {
 function slotsApi() {
 	return {
 		slots: context.slots,
+		isReadOnly: index => context.readOnlySlots.has(index),
 		enter(index) {
 			const run = cloneRun(context.slots[index], skillGate);
 			if (!run) {
@@ -132,12 +133,13 @@ function slotsApi() {
 			if (run.currentBattle) {
 				askResume(run);
 			} else {
-				// 打完一场之后的统一收尾：先补没还清的 Boss 惩罚，再处理待处理事件，最后进营地。
+				// 打完一场之后的统一收尾：先结算待选惩罚，再处理待处理事件，最后进营地。
 				// 两步都只看存档此刻挂着什么，所以中途关游戏回来接上的是没走完的那几步（不重来第二次）
 				resultFlow.continueRun(openHub);
 			}
 		},
 		remove(index) {
+			if (context.readOnlySlots.has(index)) return;
 			context.slots = setSlot(context.slots, index, null, now());
 			if (context.index === index) {
 				context.index = null;
@@ -149,6 +151,7 @@ function slotsApi() {
 			openSlots();
 		},
 		createAt(index) {
+			if (context.readOnlySlots.has(index)) return;
 			context.index = index;
 			context.run = null;
 			showRunModeChoice(draftApi(index));
@@ -235,7 +238,7 @@ function openEntry() {
 			askResume(context.run);
 			return;
 		}
-		// 上次打完一场还挂着没走完的收尾（Boss 惩罚没挑完 / 事件没处理）：
+		// 上次打完一场还挂着没走完的收尾（惩罚没挑完 / 事件没处理）：
 		// 优先回到对应页面，欠的东西与定死的结果都从存档原样接上，绝不重新随机、绝不重掷
 		resultFlow.continueRun(openHub);
 		return;

@@ -163,7 +163,8 @@ function buildCardContent(card, index) {
 
 function buildSlotCard(api, index) {
 	const run = api.slots[index];
-	const card = ui.create.div(run ? ".wm-rogue-card" : ".wm-rogue-card.wm-rogue-empty");
+	const readOnly = api.isReadOnly(index);
+	const card = ui.create.div(run || readOnly ? ".wm-rogue-card" : ".wm-rogue-card.wm-rogue-empty");
 	// 卡片在单元格里会被主题压窄，关键尺寸一律内联写死（行内样式在本环境是生效的）
 	card.style.display = "block";
 	card.style.width = "100%";
@@ -173,6 +174,12 @@ function buildSlotCard(api, index) {
 	ui.create.div(".wm-rogue-tag", `存档${index + 1}`, card);
 	const body = buildCardContent(card, index);
 
+	if (readOnly) {
+		ui.create.div(".wm-rogue-name", "高版本存档（只读）", body);
+		ui.create.div(".wm-rogue-hint", "请更新扩展后再读取", body);
+		card.style.cursor = "default";
+		return card;
+	}
 	if (!run) {
 		ui.create.div(".wm-rogue-name", LIBRARY_TEXT.emptySlot, body);
 		ui.create.div(".wm-rogue-time", "尚无记录", body);
