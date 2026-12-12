@@ -47,7 +47,7 @@ export const translate = {
 	fjfuxiao: "拂晓",
 	fjfuxiao_info: `出牌阶段限一次，你可以令任意名除${get.poptip("character_小伊卡")}外的角色各增加1点体力上限并回复1点体力，然后此技能失效三个回合。此期间内，你发动除${get.poptip("fjqiqing")}外的武将技能结算结束后，${get.poptip("character_小伊卡")}可以发动${get.poptip("xykapoai")}；${get.poptip("character_小伊卡")}发动${get.poptip("xykamuyu")}后，其选择的目标各额外回复1点体力。此技能重新生效时，因此增加体力上限的角色各失去1点体力上限。`,
 	xykamuyu: "沐雨",
-	xykamuyu_info: "任意角色回合结束时，你可以令任意名本回合体力值减少过的其他角色各回复1点体力，然后你失去1点体力。",
+	xykamuyu_info: "任意角色回合结束时，你可以令任意名本回合体力值减少过且已受伤的其他角色各回复1点体力，然后你失去1点体力。",
 	xykapoai: "破霭",
 	xykapoai_info: `若${get.poptip({ id: "character_风堇", name: "风堇", type: "character", dialog: "characterDialog" })}拥有“虹”标记，你可以移除其一半的“虹”标记（向下取整且至少为1），令至多X名其他角色各受到1点伤害（X为移除的标记数）。`,
 	xykaqiyu: "栖羽",

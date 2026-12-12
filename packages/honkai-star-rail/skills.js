@@ -2080,7 +2080,7 @@ export const skills = {
 			player.addMark("fjqiqing", trigger.num);
 		},
 		marktext: "虹",
-		intro: { content: "当前有#枚“虹”标记" },
+		intro: { name: "虹", content: "当前有#枚“虹”标记" },
 		group: ["fjqiqing_summon", "fjqiqing_return"],
 		subSkill: {
 			summon: {
@@ -2294,15 +2294,19 @@ export const skills = {
 		filter(event, player) {
 			if (!(player && game.players.includes(player) && player.isIn() && !player.storage.xyka_resting)) return false;
 			const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
-			return game.hasPlayer(current => current !== player && changed.some(evt => evt.player === current));
+			return game.hasPlayer(current => current !== player && current.isDamaged() && changed.some(evt => evt.player === current));
 		},
 		async cost(event, trigger, player) {
 			const changed = game.getGlobalHistory("changeHp", evt => (evt.changedHp ?? evt.num) < 0);
-			const targets = game.filterPlayer(current => current !== player && changed.some(evt => evt.player === current));
+			const targets = game.filterPlayer(current => current !== player && current.isDamaged() && changed.some(evt => evt.player === current));
+			if (!targets.length) {
+				event.result = { bool: false };
+				return;
+			}
 			event.result = await player.chooseTarget({
-				prompt: "沐雨：令本回合体力值减少过的其他角色各回复1点体力，然后你失去1点体力",
+				prompt: "沐雨：令本回合体力值减少过且已受伤的其他角色各回复1点体力，然后你失去1点体力",
 				selectTarget: [1, targets.length],
-				filterTarget: (card, current, target) => get.event().eligible.includes(target),
+				filterTarget: (card, current, target) => target.isIn() && target.isDamaged() && get.event().eligible.includes(target),
 				allowChooseAll: true,
 			}).set("eligible", targets)
 				.set("ai", target => {
