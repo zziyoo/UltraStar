@@ -37,9 +37,9 @@ for (const pkg of packages) {
 	Object.assign(packSkillTranslate, pkg.skillTranslate ?? {});
 }
 
-// 不可上架的内部技能：只对特定角色/专属机制生效（如死龙的换人控制技），买来无意义也无翻译；
+// 死龙的换人控制技和小伊卡的破霭依赖专属机制，没有独立发动入口。
 // aohonghei 是三名高斯形态红黑效果经 inherit 复用的公共基座，单独上架只有半截效果
-const NON_SELLABLE = new Set(["slcontrol", "aohonghei"]);
+const NON_SELLABLE = new Set(["slcontrol", "aohonghei", "xykapoai"]);
 
 export const pool = Object.keys(packSkill)
 	.filter(id => !NON_SELLABLE.has(id))
@@ -216,18 +216,14 @@ export const helpers = {
 			// roundEnd 才是全场一轮结束——剩饭的史诗档换的就是这两者。
 			// damageEnd = 受到伤害后（反击护符上 buff）；source 那两个是「我造成的伤害」：
 			// damageBegin1 加伤、damage 用来认出「本回合的首次造成伤害」。
-			// useCard = 回响之铃的账本（只记「使用」，打出/响应走 respond 事件，不记账）；
+			// useCard 负责血怒核心的直击和回响之铃的记账，打出牌走 respond，不记账。
 			// source: die = 破碎王冠认「我杀死了谁」（自伤致死不算，见 filter）。
 			player: ["phaseBegin", "phaseZhunbeiBegin", "dying", "phaseEnd", "damageEnd", "useCard"],
 			source: ["damageBegin1", "damage", "die"],
 			global: "roundEnd",
 		},
-		// 血怒核心「你使用的牌无法被响应」要走本体的两个技能标签，而且**两个都得挂**：
-		//   norespond      —— 本体 lib.filter.cardRespondable 里问的是「出牌那个人」有没有这个标签，
-		//                    有就让响应者一律不能响应（闪挡不住杀、决斗接不住……）；
-		//   playernowuxie  —— 锦囊的无懈可击询问走的是另一条路（lib.skill._wuxie 的 filter），
-		//                    不吃 cardRespondable，所以必须单独挂它。
-		// 两者都靠 skillTagFilter 现读体力条件；标签为 true 时本体才会调 skillTagFilter，别写成函数式标签。
+		// 血怒核心在 useCard 写入 directHit，覆盖【杀】要求使用【闪】的 chooseToUse。
+		// 两个标签仍分别用于 cardRespondable 和 _wuxie 的检查。
 		ai: {
 			norespond: true,
 			playernowuxie: true,
@@ -273,8 +269,7 @@ export const helpers = {
 				return player.hp < 1 && (beltReady || echoReady);
 			}
 			if (triggername === "useCard") {
-				// 回响之铃：只有记着账才有必要监听出牌
-				return (storage.dyingRecallChance || 0) > 0;
+				return (storage.dyingRecallChance || 0) > 0 || curioUnrespondableActive(player);
 			}
 			if (triggername === "die") {
 				// 破碎王冠：只认「你杀死一名角色」，自伤致死不算
@@ -341,12 +336,19 @@ export const helpers = {
 					}
 				}
 			} else if (event.triggername === "useCard") {
-				// 回响之铃的账本：只记实体牌（转化/虚拟牌没有自己的实体，回不到弃牌堆）
-				const used = trigger.card;
-				if (get.itemtype(used) === "card") {
-					const ledger = player.rogueCurioUsedCards ?? (player.rogueCurioUsedCards = []);
-					if (!ledger.includes(used)) {
-						ledger.push(used);
+				if (curioUnrespondableActive(player)) {
+					// 包含非目标角色，避免第三方响应或后续追加目标漏判。保留已有的直击记录。
+					for (const current of game.players.concat(game.dead)) {
+						if (!trigger.directHit.includes(current)) trigger.directHit.push(current);
+					}
+				}
+				if ((storage.dyingRecallChance || 0) > 0) {
+					// 本体把普通用牌包装为 isCard 的 VCard，实体保存在 cards 中。
+					// 兼容直接传实体牌的事件，转化牌的素材与纯虚拟牌不计入。
+					const used = trigger.card?.isCard && trigger.cards?.length === 1 ? trigger.cards[0] : trigger.card;
+					if (get.itemtype(used) === "card") {
+						const ledger = player.rogueCurioUsedCards ?? (player.rogueCurioUsedCards = []);
+						if (!ledger.includes(used)) ledger.push(used);
 					}
 				}
 			} else if (event.triggername === "die") {

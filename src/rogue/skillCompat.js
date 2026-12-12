@@ -28,6 +28,7 @@ export const ROGUE_SKILL_DENY = new Map([
 	["slyinbi", "角色专属：硬绑死龙"],
 	["slhuiyi", "角色专属：硬绑死龙"],
 	["slcontrol", "角色专属：死龙换人控制技（charlotte），已在作者清单里下架，这里再兜一次"],
+	["xykapoai", "角色专属：由拂晓调用，需要小伊卡的主人和风堇的虹标记"],
 	// 全局 UI / 全局变量
 	["zggylianshuai", "自建全局选择流程：写 _status.imchoosing 并接管 game.resume，摘掉技能后收不回来"],
 ]);

@@ -155,7 +155,13 @@ export function createEventFlow() {
 					leave: leaveEvent,
 				});
 				return;
-			case "skillForge":
+			case "skillForge": {
+				// 以熔炼前的完整持有列表排重，避免把投入的技能原样抽回。
+				const replacement = action.grant === "skill" ? pickRandomSkillId(context.run, ctx) : null;
+				if (action.grant === "skill" && !replacement) {
+					showNotice(["没有可换取的新技能，请选择其他选项。"]);
+					return;
+				}
 				// 选技页两处事件共用（技能熔炉 / 记忆回廊的「遗忘过去」）：标题恒为**事件名**，
 				// 页面那两句话由事件在 action 上自带（不写就回落熔炉默认文案），都随存档定死
 				showSkillForge({
@@ -163,10 +169,11 @@ export function createEventFlow() {
 					title: getEvent(context.run?.pendingEvent?.id)?.name,
 					subtitle: choice?.action?.subtitle,
 					pickLabel: choice?.action?.pickLabel,
-					pick: skillId => skillForgeFlow(action, choice, skillId, ctx, finishEvent),
+					pick: skillId => skillForgeFlow(choice, skillId, replacement, finishEvent),
 					leave: leaveEvent,
 				});
 				return;
+			}
 			default:
 				// 认不出的 action（理论上读档清洗已经挡掉）就当无事发生，把事件收掉别卡死
 				finishEvent();
@@ -245,7 +252,7 @@ export function createEventFlow() {
 	 * 换到手的新技能进**背包**（不自动装备，装备位满也照收）；经验走 applyEventCurrency
 	 * （与事件结算同一份口径），两处都不另起炉灶，免得数字漂移。
 	 */
-	function skillForgeFlow(action, choice, skillId, ctx, finishEvent) {
+	function skillForgeFlow(choice, skillId, replacement, finishEvent) {
 		const lost = loseSkill(context.run, skillId, now());
 		if (!lost.ok) {
 			showNotice([lost.error]);
@@ -253,23 +260,18 @@ export function createEventFlow() {
 		}
 		let run = lost.run;
 		const lines = [`失去技能：${skillName(skillId)}`, ...lost.lines];
-		if (action.grant === "skill") {
-			const picked = pickRandomSkillId(run, ctx, Math.random);
-			if (picked) {
-				if (run.mode === RUN_MODE.endless) {
-					run = { ...run, skillInventory: [...(run.skillInventory ?? []), picked] };
-				} else {
-					// 闯关：失去一个刚腾出位置，新技能直接进技能栏（没有背包可放）
-					run = {
-						...run,
-						skills: [...(run.skills ?? []), picked],
-						skillInventory: [...new Set([...(run.skillInventory ?? []), picked])],
-					};
-				}
-				lines.push(`获得技能：${skillName(picked)}`);
+		if (replacement) {
+			if (run.mode === RUN_MODE.endless) {
+				run = { ...run, skillInventory: [...(run.skillInventory ?? []), replacement] };
 			} else {
-				lines.push("没有可学的技能，炉子只吞了不放。");
+				// 闯关：失去一个刚腾出位置，新技能直接进技能栏（没有背包可放）
+				run = {
+					...run,
+					skills: [...(run.skills ?? []), replacement],
+					skillInventory: [...new Set([...(run.skillInventory ?? []), replacement])],
+				};
 			}
+			lines.push(`获得技能：${skillName(replacement)}`);
 		} else {
 			// 经验走 applyEventCurrency（与事件结算同一份口径），记忆棱镜的加成也在这里生效一次——
 			// 熔炉与「遗忘过去」共用这条；加成后的数字进余额、也进下面那行账目
