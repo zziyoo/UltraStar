@@ -2094,6 +2094,7 @@ export const skills = {
 		},
 	},
 	fjqiqing: {
+		audio: ["ext:奥特之星/assets/audio/qiqing1", "ext:奥特之星/assets/audio/qiqing2"],
 		trigger: { global: "recoverAfter" },
 		forced: true,
 		filter(event, player) {
@@ -2156,6 +2157,7 @@ export const skills = {
 		},
 	},
 	fjrunze: {
+		audio: ["ext:奥特之星/assets/audio/runze1", "ext:奥特之星/assets/audio/runze2"],
 		enable: "phaseUse",
 		usable: 1,
 		filterTarget(card, player, target) {
@@ -2181,6 +2183,7 @@ export const skills = {
 		},
 	},
 	fjfuxiao: {
+		audio: ["ext:奥特之星/assets/audio/fuxiao1", "ext:奥特之星/assets/audio/fuxiao2"],
 		enable: "phaseUse",
 		usable: 1,
 		filter(event, player) {

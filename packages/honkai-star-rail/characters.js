@@ -79,5 +79,6 @@ export const characters = {
 		skills: ["fjqiqing", "fjrunze", "fjfuxiao"],
 		names: "null|雅辛忒丝",
 		img: "extension/奥特之星/assets/image/风堇.jpg",
+		dieAudios: ["ext:奥特之星/assets/audio/dieaudio/风堇.mp3"],
 	},
 };
