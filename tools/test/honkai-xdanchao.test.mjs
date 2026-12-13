@@ -86,7 +86,9 @@ test("两名遐蝶各自召唤、积累新蕊、解除休整，死亡判定不�
 	const first = makePlayer("遐蝶"), second = makePlayer("郭嘉", "遐蝶");
 	game.players.push(first, second);
 	game.addPlayerOL = async (owner, name) => {
-		const dragon = { ...makePlayer(name), parentNode: {}, classList: new Set(), getHp() { return this.hp; }, async recover(num) { this.hp += num; }, async addSkills() {} };
+		const classList = new Set();
+		classList.remove = classList.delete.bind(classList);
+		const dragon = { ...makePlayer(name), parentNode: {}, classList, getHp() { return this.hp; }, async recover(num) { this.hp += num; }, async addSkills() {} };
 		game.players.push(dragon);
 		return dragon;
 	};
