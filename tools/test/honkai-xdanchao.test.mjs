@@ -68,7 +68,7 @@ test("无遐蝶时不召唤，开局后不补召", () => {
 
 test("副将遐蝶和死龙存活时也能触发非身份模式的死亡后检查", async () => {
 	const owner = makePlayer("郭嘉", "遐蝶");
-	game.players.push(owner, makePlayer("死龙"));
+	game.players.push(owner, { ...makePlayer("死龙"), _trueMe: owner });
 	get.mode = () => "identity";
 	assert.ok(!dieCheck.filter({}, owner));
 	get.mode = () => "aozhan_rogue";
@@ -79,4 +79,66 @@ test("副将遐蝶和死龙存活时也能触发非身份模式的死亡后检�
 	assert.ok(!dieCheck.filter({}, makePlayer("郭嘉", "赵云")));
 	owner.isAlive = () => false;
 	assert.ok(!dieCheck.filter({}, owner));
+});
+
+
+test("两名遐蝶各自召唤、积累新蕊、解除休整，死亡判定不串主人", async () => {
+	const first = makePlayer("遐蝶"), second = makePlayer("郭嘉", "遐蝶");
+	game.players.push(first, second);
+	game.addPlayerOL = async (owner, name) => {
+		const dragon = { ...makePlayer(name), parentNode: {}, classList: new Set(), getHp() { return this.hp; }, async recover(num) { this.hp += num; }, async addSkills() {} };
+		game.players.push(dragon);
+		return dragon;
+	};
+	for (const owner of [first, second, first, second]) await gamestart.content({}, {}, owner);
+	const dragons = game.players.filter(p => p.name === "死龙");
+	assert.equal(dragons.length, 2);
+	assert.equal(dragons[0]._trueMe, first);
+	assert.equal(dragons[1]._trueMe, second);
+	for (const owner of [first, second]) {
+		let marks = 0;
+		owner.countMark = () => marks;
+		owner.addMark = (id, num) => { marks += num; };
+		owner.removeMark = (id, num) => { marks -= num; };
+		owner.$skill = () => {};
+	}
+	game.playSkillBgm = () => {};
+	dragons[0].storage.sl_resting = false;
+	await skills.xdanchao.content({}, { name: "changeHp", player: first, num: -2 }, second);
+	assert.equal(second.countMark(), 2);
+	assert.equal(first.countMark(), 0);
+	second.addMark("xdanchao_xinrui", 32);
+	await skills.xdanchao.subSkill.phaseEnd.content({}, {}, second);
+	assert.equal(dragons[1].storage.sl_resting, false);
+	assert.equal(second.countMark(), 0);
+	const death = skills.slhuiyi.subSkill.xiadieDie;
+	assert.ok(death.filter({ player: first }, dragons[0]));
+	assert.ok(!death.filter({ player: first }, dragons[1]));
+	get.mode = () => "aozhan_rogue";
+	game.players.splice(game.players.indexOf(dragons[0]), 1);
+	assert.ok(!dieCheck.filter({}, first));
+	assert.ok(dieCheck.filter({}, second));
+});
+
+test("只有风堇主将或副将能召唤小伊卡，各自去重且与死龙共存", async () => {
+	const summon = skills.fjqiqing.subSkill.summon;
+	const first = makePlayer("风堇"), second = makePlayer("郭嘉", "风堇"), other = makePlayer("赵云"), xiadie = makePlayer("遐蝶");
+	game.players.push(first, second, other, xiadie);
+	game.addPlayerOL = async (owner, name) => {
+		const p = { ...makePlayer(name), parentNode: {}, storage: {}, classList: new Set(), update() {}, addSkill() {} };
+		game.players.push(p);
+		return p;
+	};
+	await gamestart.content({}, {}, xiadie);
+	const trigger = { name: "phase" };
+	assert.ok(!summon.filter(trigger, other));
+	await summon.content({}, trigger, other);
+	for (const owner of [first, second, first, second]) {
+		if (summon.filter(trigger, owner)) await summon.content({}, trigger, owner);
+	}
+	const summons = game.players.filter(p => p.name === "小伊卡");
+	assert.equal(summons.length, 2);
+	assert.equal(summons[0]._trueMe, first);
+	assert.equal(summons[1]._trueMe, second);
+	assert.equal(game.players.filter(p => p.name === "死龙").length, 1);
 });
