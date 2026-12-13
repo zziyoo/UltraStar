@@ -57,7 +57,7 @@ export function settleDefeat(run, now, policy = FAILURE_POLICY) {
 		currency[key] = value - loss;
 	}
 
-	const applied = { ...run, currency, currentBattle: null, updatedAt: now };
+	const applied = { ...run, currency, currentBattle: null, pendingDefeatPenalty: false, updatedAt: now };
 
 	if (totalPlanned > 0) {
 		return { kind: "currency", run: applied, lost, fallback: getFallbackOptions(applied) };
@@ -67,7 +67,7 @@ export function settleDefeat(run, now, policy = FAILURE_POLICY) {
 	if (!fallback.canLoseSkill && !fallback.canLowerStat) {
 		return { kind: "none", run: applied, lost, fallback };
 	}
-	return { kind: "fallback", run: applied, lost, fallback };
+	return { kind: "fallback", run: { ...applied, pendingDefeatPenalty: true }, lost, fallback };
 }
 
 /**
