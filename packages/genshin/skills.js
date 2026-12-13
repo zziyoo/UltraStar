@@ -1760,17 +1760,25 @@ export const skills = {
 	qsksuohun: {
 		usable: 1,
 		enable: "phaseUse",
+		mod: {
+			cardUsable(card) {
+				if (card.name === "sha" && card.storage?.qsksuohun) return Infinity;
+			},
+			targetInRange(card) {
+				if (card.name === "sha" && card.storage?.qsksuohun) return true;
+			},
+		},
 		filter(event, player) {
 			const records = player.getStorage("qsklingjiang_records", []);
 			if (records.length === 0) return false;
 			if (event.type === "phase") {
-				if (player.hasUseTarget({ name: "sha" })) return true;
-				return lib.inpile_nature.some(nature => player.hasUseTarget({ name: "sha", nature }));
+				if (player.hasUseTarget({ name: "sha", isCard: true, storage: { qsksuohun: true } }, false)) return true;
+				return lib.inpile_nature.some(nature => player.hasUseTarget({ name: "sha", nature, isCard: true, storage: { qsksuohun: true } }, false));
 			}
-			const card = { name: "sha", isCard: true };
+			const card = { name: "sha", isCard: true, storage: { qsksuohun: true } };
 			if (event.filterCard?.(card, player, event)) return true;
 			return lib.inpile_nature.some(nature => {
-				const natureCard = { name: "sha", nature, isCard: true };
+				const natureCard = { name: "sha", nature, isCard: true, storage: { qsksuohun: true } };
 				return event.filterCard?.(natureCard, player, event) ?? false;
 			});
 		},
@@ -1778,21 +1786,21 @@ export const skills = {
 			dialog(event, player) {
 				const list = [];
 				if (event.type === "phase") {
-					if (player.hasUseTarget({ name: "sha" })) {
+					if (player.hasUseTarget({ name: "sha", isCard: true, storage: { qsksuohun: true } }, false)) {
 						list.push(["基本", "", "sha"]);
 					}
 					for (const nature of lib.inpile_nature) {
-						if (player.hasUseTarget({ name: "sha", nature })) {
+						if (player.hasUseTarget({ name: "sha", nature, isCard: true, storage: { qsksuohun: true } }, false)) {
 							list.push(["基本", "", "sha", nature]);
 						}
 					}
 				} else {
-					const card = { name: "sha", isCard: true };
+					const card = { name: "sha", isCard: true, storage: { qsksuohun: true } };
 					if (event.filterCard?.(card, player, event)) {
 						list.push(["基本", "", "sha"]);
 					}
 					for (const nature of lib.inpile_nature) {
-						const natureCard = { name: "sha", nature, isCard: true };
+						const natureCard = { name: "sha", nature, isCard: true, storage: { qsksuohun: true } };
 						if (event.filterCard?.(natureCard, player, event)) {
 							list.push(["基本", "", "sha", nature]);
 						}
@@ -1804,9 +1812,9 @@ export const skills = {
 				const evt = get.event().getParent();
 				const nature = button.link[3];
 				if (evt.type === "phase") {
-					return nature ? player.hasUseTarget({ name: "sha", nature }) : player.hasUseTarget({ name: "sha" });
+					return nature ? player.hasUseTarget({ name: "sha", nature, isCard: true, storage: { qsksuohun: true } }, false) : player.hasUseTarget({ name: "sha", isCard: true, storage: { qsksuohun: true } }, false);
 				}
-				const card = nature ? { name: "sha", nature, isCard: true } : { name: "sha", isCard: true };
+				const card = nature ? { name: "sha", nature, isCard: true, storage: { qsksuohun: true } } : { name: "sha", isCard: true, storage: { qsksuohun: true } };
 				return evt.filterCard?.(card, player, evt) ?? false;
 			},
 			check(button) {
@@ -1817,18 +1825,15 @@ export const skills = {
 			},
 			backup(links, player) {
 				const nature = links[0][3];
-				player.addTempSkill("qsksuohun_no_distance");
-				player.setStorage("_qsksuohun_no_distance", true);
 				return {
 					audio: ["ext:奥特之星/assets/audio/suohun1", "ext:奥特之星/assets/audio/suohun2"],
 					filterCard: () => false,
 					selectCard: -1,
-					viewAs: nature ? { name: "sha", nature } : { name: "sha" },
-					async onuse(result, player) {
+					viewAs: nature ? { name: "sha", nature, isCard: true, storage: { qsksuohun: true } } : { name: "sha", isCard: true, storage: { qsksuohun: true } },
+					onuse(result, player) {
+						result._apply_args = { ...result._apply_args, addCount: false };
 						player.setStorage("qsklingjiang_records", []);
 						player.markSkill("qsklingjiang");
-						player.setStorage("_qsksuohun_no_distance", false);
-						player.removeSkill("qsksuohun_no_distance");
 						const next = game.createEvent("qsklingjiang_recordEmpty", false);
 						next.player = player;
 						next.setContent("emptyEvent");
@@ -1849,23 +1854,6 @@ export const skills = {
 				},
 			},
 			combo: "qsklingjiang",
-		},
-		subSkill: {
-			no_distance: {
-				charlotte: true,
-				mod: {
-					cardUsable(card, player) {
-						if (card.name === "sha" && player.getStorage("_qsksuohun_no_distance", false)) {
-							return Infinity;
-						}
-					},
-					targetInRange(card, player, target) {
-						if (card.name === "sha" && player.getStorage("_qsksuohun_no_distance", false)) {
-							return true;
-						}
-					},
-				},
-			},
 		},
 	},
 	mwkzhihuo: {

@@ -2157,6 +2157,33 @@ export const skills = {
 	asguangxian: {
 		direct: true,
 		trigger: { player: "useCard" },
+		group: "asguangxian_count",
+		mod: {
+			cardUsable(card) {
+				if (card.hasGaintag?.("asguangxian_nolimit") || (card.isCard && card.cards?.length === 1 && card.cards[0].hasGaintag?.("asguangxian_nolimit"))) return Infinity;
+			},
+		},
+		onremove(player) {
+			player.removeGaintag("asguangxian_nolimit");
+		},
+		subSkill: {
+			count: {
+				trigger: { player: "useCard1" },
+				forced: true,
+				silent: true,
+				firstDo: true,
+				charlotte: true,
+				filter(event, player) {
+					return event.addCount !== false && event.card.isCard && event.cards?.length === 1 && player.hasHistory("lose", evt => evt.getParent() === event && evt.gaintag_map?.[event.cards[0].cardid]?.includes("asguangxian_nolimit"));
+				},
+				async content(event, trigger, player) {
+					if (trigger.addCount === false) return;
+					trigger.addCount = false;
+					const stat = player.getStat().card;
+					if (stat[trigger.card.name] > 0) stat[trigger.card.name]--;
+				},
+			},
+		},
 		async cost(event, trigger, player) {
 			event.result = await player.chooseBool(get.prompt(event.skill)).forResult();
 		},
@@ -2165,7 +2192,12 @@ export const skills = {
 			if (get.tag(trigger.card, "damage")) {
 				trigger.baseDamage = (trigger.baseDamage || 1) + 1;
 			} else {
-				await player.draw(1);
+				const card = get.cardPile(card => get.tag(card, "damage"), "cardPile");
+				if (card) {
+					const next = player.gain(card, "gain2");
+					next.gaintag.add("asguangxian_nolimit");
+					await next;
+				}
 			}
 		},
 	},
