@@ -326,7 +326,7 @@ export const skills = {
 			if (!num) return 0;
 			const att = get.attitude(player, target);
 			const weight = Math.max(1, Math.abs(att));
-			if (att < 0) return num <= 3 ? -(20 - num * 3) / weight : 0;
+			if (target !== player && att < 0) return num <= 3 ? -(20 - num * 3) / weight : 0;
 			if (att <= 0 && target !== player) return 0;
 			const counts = new Map();
 			for (const card of target.getCards("h")) {
@@ -335,14 +335,32 @@ export const skills = {
 			}
 			const max = Math.max(0, ...counts.values());
 			if (max * 2 > num) return (5 + Math.min(num, 8) * 0.35 + max / num + (target === player ? 0.5 : 0)) / weight;
-			return num <= 3 ? 0.5 / weight : 0;
+			return num <= 3 && !(num === 2 && counts.size === 2) ? 0.5 / weight : 0;
+		},
+		isFriendly(player, target) {
+			return target === player || get.attitude(player, target) >= 0;
+		},
+		getSuitOutcome(cards, target) {
+			if (cards.length <= 1) return "choice";
+			const count = new Set(cards.map(card => get.suit(card, target))).size;
+			return count === 1 ? "draw" : count === cards.length ? "discard" : "none";
 		},
 		planExchange(player, target, list) {
 			const allCards = list.flatMap(item => item[1]);
 			const num = list[1][1].length;
-			const friendly = target === player || get.attitude(player, target) >= 0;
-			const suitOf = card => get.suit(card, target);
-			const value = card => get.value(card, target) + (!friendly && (target.hp <= 0 || target.isDying?.()) && ["tao", "jiu"].includes(get.name(card, target)) ? 100 : 0);
+			const friendly = this.isFriendly(player, target);
+			const suitMap = new Map();
+			const values = new Map();
+			const dying = !friendly && (target.hp <= 0 || target.isDying?.());
+			for (const card of allCards) {
+				suitMap.set(card, get.suit(card, target));
+				const raw = get.value(card, target);
+				const value = typeof raw !== "number" || Number.isNaN(raw) ? 0 : Math.max(-1e6, Math.min(1e6, raw));
+				values.set(card, value + (dying && ["tao", "jiu"].includes(get.name(card, target)) ? 100 : 0));
+			}
+			const value = card => values.get(card);
+			const suitOf = card => suitMap.get(card);
+			const score = cards => cards.reduce((sum, card) => sum + (friendly ? value(card) : -value(card)), 0);
 			const sorted = allCards.slice().sort((a, b) => friendly ? value(b) - value(a) : value(a) - value(b));
 			const groups = new Map();
 			for (const card of sorted) {
@@ -351,34 +369,37 @@ export const skills = {
 				groups.get(suit).push(card);
 			}
 			const partition = hand => [allCards.filter(card => !hand.includes(card)), hand];
-			if (!num) return [allCards, []];
+			if (num <= 1) return partition(sorted.slice(0, num));
 			if (friendly) {
 				const candidates = [...groups.values()].filter(cards => cards.length >= num).map(cards => cards.slice(0, num));
 				if (candidates.length) {
-					candidates.sort((a, b) => b.reduce((sum, card) => sum + value(card), 0) - a.reduce((sum, card) => sum + value(card), 0));
+					candidates.sort((a, b) => score(b) - score(a));
 					return partition(candidates[0]);
 				}
 			} else if (groups.size >= num) {
 				return partition([...groups.values()].map(cards => cards[0]).sort((a, b) => value(a) - value(b)).slice(0, num));
 			}
 			const hand = sorted.slice(0, num);
-			const unwanted = cards => num > 1 && (friendly ? new Set(cards.map(suitOf)).size === num : new Set(cards.map(suitOf)).size === 1);
-			if (!unwanted(hand)) return partition(hand);
-			let best = null;
-			let bestScore = -Infinity;
-			for (let i = 0; i < hand.length; i++) {
-				for (const card of sorted.slice(num)) {
-					const candidate = hand.slice();
-					candidate[i] = card;
-					if (unwanted(candidate)) continue;
-					const score = candidate.reduce((sum, item) => sum + (friendly ? value(item) : -value(item)), 0);
-					if (score > bestScore) {
+			const count = new Set(hand.map(suitOf)).size;
+			if (friendly) {
+				if (count < num) return partition(hand);
+				let best = null;
+				let bestScore = -Infinity;
+				for (const group of groups.values()) {
+					if (group.length < 2) continue;
+					const pair = group.slice(0, 2);
+					const candidate = pair.concat(sorted.filter(card => !pair.includes(card)).slice(0, num - 2));
+					const candidateScore = score(candidate);
+					if (!best || candidateScore > bestScore) {
 						best = candidate;
-						bestScore = score;
+						bestScore = candidateScore;
 					}
 				}
+				return partition(best || hand);
 			}
-			return partition(best || hand);
+			if (count > 1) return partition(hand);
+			const different = sorted.find(card => suitOf(card) !== suitOf(hand[0]));
+			return partition(different ? hand.slice(0, -1).concat(different) : hand);
 		},
 		async content(event, trigger, player) {
 			game.playSkillBgm("sj");
@@ -422,10 +443,11 @@ export const skills = {
 					[get.translation(target) + "的手牌", targetHandCards],
 				])
 				.set("filterMove", (from, to, moved) => typeof to !== "number")
+				.set("filterOk", moved => moved.length === 2 && moved[0].length === moved[1].length)
+				.set("sjzhanrenTarget", target)
 				.set("processAI", list => {
-					const player = get.player();
-					const target = get.event().getParent().target;
-					return lib.skill.sjzhanren.planExchange(player, target, list);
+					const current = get.event();
+					return lib.skill.sjzhanren.planExchange(current.player, current.sjzhanrenTarget, list);
 				});
 			let sjControl = null;
 			if (canOneClickDraw || canOneClickDiscard) {
@@ -566,26 +588,14 @@ export const skills = {
 			}
 			const hs = target.getCards("h");
 			if (hs.length === 0) return;
-			const suits = [];
-			const map = {};
-			for (const card of hs) {
-				const suit = get.suit(card, target);
-				if (!map[suit]) {
-					map[suit] = 1;
-				} else {
-					map[suit]++;
-				}
-				suits.push(suit);
-			}
-			const uniqueSuits = suits.filter((v, i, a) => a.indexOf(v) === i);
+			const outcome = lib.skill.sjzhanren.getSuitOutcome(hs, target);
 			let triggered = false;
 			if (hs.length === 1) {
 				const result = await player
 					.chooseControl(["弃牌", "摸牌"])
 					.set("prompt", "斩刃：请为" + get.translation(target) + "选择一项")
 					.set("ai", () => {
-						const attitude = get.attitude(player, target);
-						return attitude >= 0 ? "摸牌" : "弃牌";
+						return lib.skill.sjzhanren.isFriendly(player, target) ? "摸牌" : "弃牌";
 					})
 					.forResult();
 				if (result.control === "弃牌") {
@@ -600,11 +610,11 @@ export const skills = {
 					game.log(player, "令" + get.translation(target) + "从牌堆底摸了1张牌");
 					triggered = true;
 				}
-			} else if (uniqueSuits.length === hs.length) {
+			} else if (outcome === "discard") {
 				await target.discard(hs);
 				game.log(player, "弃置了" + get.translation(target) + "的所有手牌（花色均不相同）");
 				triggered = true;
-			} else if (uniqueSuits.length === 1) {
+			} else if (outcome === "draw") {
 				const drawNum = hs.length;
 				const bottomCards = get.bottomCards(drawNum);
 				if (bottomCards.length > 0) {
