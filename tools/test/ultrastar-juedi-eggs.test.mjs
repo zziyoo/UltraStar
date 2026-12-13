@@ -116,13 +116,13 @@ for (const [primary, deputy] of [["盖亚"], ["盖亚", "郭嘉"], ["郭嘉", "�
 	});
 }
 
-test("阿古茹可作副将，未亮身份或暗置时不会触发变身", () => {
+test("阿古茹可作副将，身份未公开仍可变身，暗置副将不触发", () => {
 	const owner = new Player("盖亚", "zhu");
 	const ally = new Player("张飞", "zhong", "阿古茹");
 	game.players = [owner, ally];
 	const check = () => lib.skill._wmEasterEggPhase.filter({ player: owner }, owner);
 	ally.identityShown = false;
-	assert.ok(!check());
+	assert.ok(check());
 	ally.identityShown = true;
 	ally.isUnseen = slot => slot === 1;
 	assert.ok(!check());
@@ -131,7 +131,7 @@ test("阿古茹可作副将，未亮身份或暗置时不会触发变身", () =>
 });
 
 for (const [name, weapon] of [["玛薇卡", "fyqy"], ["恰斯卡", "xjcy"]]) {
-	test(`${name}修装备时不通过台词或赠装暴露隐藏身份`, async t => {
+	test(`${name}修装备保持原阵营判断，不受身份公开状态限制`, async t => {
 		t.mock.method(globalThis, "setTimeout", fn => fn());
 		async function run(id, shown, ownerShown = true) {
 			const owner = new Player(name, "zhu"), smith = new Player("希诺宁", id);
@@ -144,22 +144,24 @@ for (const [name, weapon] of [["玛薇卡", "fyqy"], ["恰斯卡", "xjcy"]]) {
 			return owner.actions.concat(smith.actions);
 		}
 		const hidden = await run("zhong", false);
-		assert.ok(!hidden.includes(weapon));
-		assert.deepEqual(await run("fan", false), hidden);
-		assert.deepEqual(await run("nei", false), hidden);
+		assert.ok(hidden.includes(weapon));
+		assert.deepEqual(await run("zhong", true), hidden);
 		assert.deepEqual(await run("zhong", true, false), hidden);
-		assert.ok((await run("zhong", true)).includes(weapon));
-		assert.ok((await run("fan", true)).includes("不修！！！"));
+		const refused = await run("fan", false);
+		assert.ok(refused.includes("不修！！！"));
+		assert.ok(!refused.includes(weapon));
+		assert.deepEqual(await run("nei", false), refused);
+		assert.deepEqual(await run("fan", true), refused);
 	});
 }
 
-test("艾斯的队友伤害彩蛋仅在双方身份公开后触发", t => {
+test("艾斯的队友伤害彩蛋不受身份公开状态限制", t => {
 	t.mock.method(Math, "random", () => 0);
 	const source = new Player("艾斯", "zhu"), target = new Player("郭嘉", "zhong");
 	target.identityShown = false;
 	target.damage(source);
-	assert.deepEqual(target.actions, []);
+	assert.deepEqual(target.actions, ["北斗，你是否清醒"]);
 	target.identityShown = true;
 	target.damage(source);
-	assert.deepEqual(target.actions, ["北斗，你是否清醒"]);
+	assert.deepEqual(target.actions, ["北斗，你是否清醒", "北斗，你是否清醒"]);
 });
