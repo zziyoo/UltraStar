@@ -216,7 +216,8 @@ assets/
 
 | 脚本 | 作用 |
 | --- | --- |
-| `update-manifest.mjs`（`tools/` 根目录） | 将新增的图片/语音按清单排序规则登记进 `data/assets.js`（已在清单中的跳过、只插入不重排既有条目）。GitHub 上的"素材清单同步"工作流在检测到推送新增素材后自动调用它并提交清单更新，本地也可手动执行：`node tools/update-manifest.mjs <新增文件...>` |
+| `update-manifest.mjs` | 执行 `node tools/update-manifest.mjs --all` 补登 Git 已跟踪的所有图片和音频。未暂存的新增文件可以用 `node tools/update-manifest.mjs <文件路径...>` 单独登记。删除或改名后请移除旧条目。 |
+| `sync-files.mjs` | 运行 `node tools/sync-files.mjs` 从入口和 `data/`、`packages/`、`src/` 中的 JS 文件生成 `info.json` 的 `files` 字段。加 `--check` 只校验。 |
 | `check-imports.mjs` | 校验所有 `.js` 文件的 `import` / `export from` 相对路径都能解析到真实存在的文件 |
 | `check-assets.mjs` | 校验代码中的素材引用与磁盘文件一致、`data/assets.js` 清单与磁盘一致、无旧路径残留 |
 | `verify-parity.mjs` | 对比重构前后的扩展注册结果（合并后的包结构与 `lib.*` 注册内容）是否一致，用于大型重构的回归验证 |
@@ -224,6 +225,7 @@ assets/
 用法示例（在仓库根目录执行）：
 
 ```bash
+node tools/sync-files.mjs --check
 node tools/check/check-imports.mjs .
 node tools/check/check-assets.mjs .
 ```
@@ -241,7 +243,7 @@ node tools/check/check-assets.mjs .
 4. 在 characters-meta.js 中补充角色名称翻译、称号等元数据；
 5. 按需在 voices.js / dynamicTranslate.js 中添加台词与动态描述；
 6. 添加角色立绘、语音等素材到 assets/，并确认命名不冲突；
-7. 将新素材登记进 data/assets.js 素材清单（推送到 GitHub 后，"素材清单同步"工作流会自动登记本次推送新增的图片/语音并提交清单更新；本地也可用 `node tools/update-manifest.mjs` 手动登记）；
+7. 将新素材登记进 data/assets.js 素材清单（推送到 GitHub 后，"素材清单同步"工作流会自动登记本次推送新增的图片/语音并提交清单更新；本地也可用 `node tools/update-manifest.mjs --all` 补登 Git 已跟踪的素材）；
 8. 将角色名加入 src/core/registry.js 的 CHARACTER_ORDER（否则合并总包时会被忽略，不会出现在选将界面）；
 9. 如需评级，将评级数据加入 data/characterRank.js；如技能触发 BGM，将映射加入 data/bgmList.js；
 10. 运行 tools/check/ 下的校验脚本进行完整性检查。
@@ -264,7 +266,7 @@ node tools/check/check-assets.mjs .
 5. 添加作品对应素材到 assets/，并登记进 data/assets.js；
 6. 如需公共系统功能，仅在确有必要时修改 src/systems/；
 7. 将作品包注册进 src/core/loader.js 的 packages 数组；
-8. 将新增的 .js 文件登记进 info.json 的 files 清单（无名杀按此清单加载扩展文件）；
+8. 执行 node tools/sync-files.mjs，更新 info.json 的文件清单；
 9. 检查素材与角色/技能 ID 是否冲突。
 ```
 
@@ -358,3 +360,5 @@ node tools/sync-version.mjs
 ```
 
 脚本会同步生成 `src/core/version.js` 并更新 `info.json` 的版本号。无需分别手动修改各引用位置。
+
+手动发布前请确认版本号已更新。若同名标签已经指向另一提交，工作流会停止发布，避免下载文件与标签源码不一致。Release 保留完整包和不同起始版本的增补包，重新上传只替换同名文件。

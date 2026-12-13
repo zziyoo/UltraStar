@@ -289,7 +289,7 @@ function createZip(entries, outPath) {
 
 // GitHub 资产名不支持非 ASCII（上传与 PATCH 更新都会剥离，2026-09-06 实测），
 // 因此磁盘文件名（即实际下载文件名）用英文；中文名通过 asset label 在 Release 页面展示，
-// package.yml 会先尝试 PATCH 中文名，失败则回退为此方案并在 Release 正文注明
+// package.yml 按英文文件名覆盖同名产物，Pages 另提供中文文件名。
 function readProjectNameEn() {
 	try {
 		const url = git(["remote", "get-url", "origin"]).trim();
