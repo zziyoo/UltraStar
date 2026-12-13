@@ -5,7 +5,7 @@ import { RUN_MODE } from "../config.js";
 import { settleVictory } from "../reward.js";
 import { maybeCreatePendingEvent } from "../eventManager.js";
 import { getCurio } from "../data/curios.js";
-import { getBossPenaltyTargets, loseCurio, loseSkill, loseSkills, lowerStat, recoverBossWonLevel, settleDefeat } from "../penalty.js";
+import { getBossPenaltyTargets, getFallbackOptions, loseCurio, loseSkill, loseSkills, lowerStat, recoverBossWonLevel, settleDefeat } from "../penalty.js";
 import { setSlot, updateBest, updateBestChallenge } from "../state.js";
 import { commit, context, now, persist, reloadNow, saveBest, saveBestChallenge } from "../runtime.js";
 import { showNotice, skillName } from "../ui/common.js";
@@ -120,7 +120,7 @@ export function createResultFlow(host) {
 	}
 
 	/**
-	 * 一场打完之后的统一收尾顺序：Boss 惩罚（玩家自选）→ 待处理事件 → next。
+	 * 一场打完之后的统一收尾顺序：待选惩罚（闯关战败或 Boss 胜利）→ 待处理事件 → next。
 	 * `next` 由调用方给：胜利流程是「重载回营地」，读档流程是「直接进营地」（没有战斗要收尾）。
 	 * 每一步都只看存档此刻挂着什么，所以中途关游戏再进来，接上的仍是没走完的那几步，
 	 * 已兑现的惩罚与已处理的事件都不会重来第二次。
@@ -128,6 +128,16 @@ export function createResultFlow(host) {
 	 * 从存档恢复的路径一律不传——惩罚欠什么写在地档里，奖励长什么样不需要重述。
 	 */
 	function continueRun(next, bossReward) {
+		if (context.run?.pendingDefeatPenalty) {
+			const fallback = getFallbackOptions(context.run);
+			if (fallback.canLoseSkill || fallback.canLowerStat) {
+				showPenaltyChoice(context.run, fallback, penaltyApi());
+				return;
+			}
+			// 读档清洗可能已移除最后一个可选技能，不能让玩家卡在空白选择页。
+			context.run = { ...context.run, pendingDefeatPenalty: false };
+			if (!commit()) return;
+		}
 		if (context.run?.pendingBossPenalty) {
 			openBossPenaltyPage(() => continueRun(next), bossReward);
 			return;
@@ -295,7 +305,7 @@ export function createResultFlow(host) {
 		}
 
 		if (result.kind === "fallback") {
-			showPenaltyChoice(result.run, result.fallback, penaltyApi());
+			continueRun(() => reloadNow(false));
 			return;
 		}
 
@@ -310,39 +320,34 @@ export function createResultFlow(host) {
 	}
 
 	function penaltyApi() {
+		const run = context.run;
+		// 只接受当前选择页的首次有效点击，扣除与清除待选标记一次落盘。
+		function takePenalty(apply, describe) {
+			if (context.run !== run || !run.pendingDefeatPenalty) return;
+			const result = apply();
+			if (!result.ok) {
+				showNotice([result.error]);
+				return;
+			}
+			context.run = { ...result.run, pendingDefeatPenalty: false };
+			if (!commit()) return;
+			showResult({
+				kind: "defeat",
+				title: "战斗失败",
+				level: context.run.level,
+				lines: describe(result),
+				onDone: () => reloadNow(false),
+			});
+		}
 		return {
-			chooseLoseSkill(skillId) {
-				const result = loseSkill(context.run, skillId, now());
-				if (!result.ok) {
-					showNotice([result.error]);
-					return;
-				}
-				context.run = result.run;
-				commit();
-				showResult({
-					kind: "defeat",
-					title: "战斗失败",
-					level: context.run.level,
-					lines: [`已失去技能：${skillName(skillId)}。`, ...result.lines],
-					onDone: () => reloadNow(false),
-				});
-			},
-			chooseLowerStat(statId) {
-				const result = lowerStat(context.run, statId, now());
-				if (!result.ok) {
-					showNotice([result.error]);
-					return;
-				}
-				context.run = result.run;
-				commit();
-				showResult({
-					kind: "defeat",
-					title: "战斗失败",
-					level: context.run.level,
-					lines: [`${describeStat(result.statId)} 由 Lv.${result.from} 降到 Lv.${result.to}。`],
-					onDone: () => reloadNow(false),
-				});
-			},
+			chooseLoseSkill: skillId => takePenalty(
+				() => loseSkill(run, skillId, now()),
+				result => [`已失去技能：${skillName(skillId)}。`, ...result.lines],
+			),
+			chooseLowerStat: statId => takePenalty(
+				() => lowerStat(run, statId, now()),
+				result => [`${describeStat(result.statId)} 由 Lv.${result.from} 降到 Lv.${result.to}。`],
+			),
 		};
 	}
 

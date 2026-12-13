@@ -4,9 +4,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveNonameSource } from "./noname-source.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..", "..");
+const hostSourceDir = resolveNonameSource(root);
 const pack = path.join(root, "packages", "ultraman", "packs", "eternal-torch");
 
 function loadExports(file, names) {
@@ -178,7 +180,7 @@ const get = {
 		return lib.translate[value] ?? value;
 	},
 	poptip(value) {
-		return value;
+		return typeof value === "string" ? value.replace(/^character_/, "") : value.name;
 	},
 	info(item) {
 		if (typeof item === "string") return lib.skill[item];
@@ -352,8 +354,15 @@ function makePlayer(options = {}) {
 			this.drawCalls.push(num);
 			return [];
 		},
+		async drawTo(limit) {
+			await this.draw(limit - this.hand.length);
+		},
+		actionHistory: [{ useCard: [], respond: [] }],
+		getHistory(key, filter = () => true) {
+			return this.actionHistory.at(-1)[key].filter(filter);
+		},
 		async gain(cards, animate) {
-			const list = Array.isArray(cards) ? cards : (cards?.cards ?? []);
+			const list = Array.isArray(cards) ? cards : [cards];
 			const gained = list.slice();
 			for (const card of gained) {
 				if (!this.hand.includes(card)) this.hand.push(card);
@@ -521,7 +530,7 @@ await check("角色、技能与替换注册齐全", () => {
 await check("技能描述与当前规格一致", () => {
 	equal(
 		skillTranslate.ysgsmanyue_info,
-		"锁定技，你的伤害牌只能当【闪】，【桃】，【无懈可击】使用或打出；出牌阶段，你可以主动对其他角色使用【桃】。当你使用牌时，若你手牌中有伤害牌和非伤害牌，你摸一张牌，否则摸两张牌。",
+		"锁定技，你的伤害牌只能当【闪】、【桃】、【无懈可击】使用或打出；出牌阶段，你可以主动对其他角色使用【桃】。若你因此抵消了【杀】或令其他角色回复体力或锦囊牌对其失效，你摸两张牌。结束阶段，你将手牌摸至体力上限。",
 		"满月描述",
 	);
 	equal(
@@ -531,7 +540,7 @@ await check("技能描述与当前规格一致", () => {
 	);
 	equal(
 		skillTranslate.rmgsrimian_info,
-		"锁定技，你使用的：红色牌额外结算一次；黑色牌无法响应；♥牌无视防具；♦牌无距离限制；♠牌造成的伤害+1；♣牌不计入次数且无次数限制。准备阶段，你从牌堆中获得每种花色的牌各一张。",
+		"锁定技，你使用的：红色牌额外结算一次；黑色牌无法响应；♥牌无视防具；♦牌无距离限制；♠牌造成的伤害+1；♣牌不计入次数且无次数限制。每回合每种花色限一次，当你使用一种花色的牌后，你从牌堆中获得一张与此牌花色不同的牌。",
 		"日冕描述",
 	);
 });
@@ -620,25 +629,57 @@ await check("满月：合法时机只提供对应转化牌", () => {
 	assert(!backup.filterCard(tao), "backup 不消耗非伤害牌");
 });
 
-await check("满月：三种手牌构成摸牌数正确", async () => {
-	const drawSkill = skills.ysgsmanyue.subSkill.draw;
-	const player = makePlayer();
+await check("满月：转化闪、桃、无懈生效后才摸两张牌", async () => {
+	const skill = skills.ysgsmanyue;
+	const { draw } = skill.subSkill;
+	assert(skill.group.includes("ysgsmanyue_draw"), "应登记摸牌子技能");
+	const player = makePlayer({ hand: [sha, tao] });
+	const target = makePlayer({ name: "其他角色" });
+	const converted = name => ({ player, card: skill.chooseButton.backup([["", "", name]], player).viewAs });
+	const blocked = { shanRequired: 0, responded: converted("shan") };
+	const healed = { player: target, source: player, num: 1, getParent: name => name === "useCard" && converted("tao") };
+	const cancelled = { target, card: juedou, _neutralize_event: converted("wuxie") };
+	const delayed = { ...converted("wuxie"), getParent: () => ({ _trigger: { name: "phaseJudge", player: target, cancelled: true } }) };
 	const cases = [
-		{ hand: [sha, tao], expected: 1, name: "伤害+非伤害" },
-		{ hand: [sha], expected: 2, name: "仅伤害" },
-		{ hand: [sha, juedou], expected: 2, name: "多种伤害牌" },
-		{ hand: [shandian, tao], expected: 1, name: "闪电+桃" },
-		{ hand: [shandian], expected: 2, name: "仅闪电" },
-		{ hand: [shandian, sha], expected: 2, name: "闪电+杀" },
-		{ hand: [shandian, lebu], expected: 1, name: "闪电+非伤害延时锦囊" },
-		{ hand: [tao], expected: 2, name: "仅非伤害" },
-		{ hand: [], expected: 2, name: "零手牌" },
+		["shaUnhirt", blocked, true, "转化闪抵消杀"],
+		["shaUnhirt", { ...blocked, shanRequired: 1 }, false, "仍需响应"],
+		["shaUnhirt", { ...blocked, responded: { card: shan } }, false, "普通闪"],
+		["recoverAfter", healed, true, "转化桃令其他角色回复"],
+		["recoverAfter", { ...healed, player }, false, "回复自己"],
+		["recoverAfter", { ...healed, num: 0 }, false, "没有实际回复"],
+		["recoverAfter", { ...healed, source: target }, false, "其他角色提供回复"],
+		["recoverAfter", { ...healed, getParent: () => ({ player, card: tao }) }, false, "普通桃"],
+		["eventNeutralized", cancelled, true, "转化无懈保护其他角色"],
+		["eventNeutralized", { ...cancelled, target: player }, false, "保护自己"],
+		["eventNeutralized", { ...cancelled, card: { name: "wuxie" } }, false, "抵消无懈"],
+		["useCardAfter", delayed, true, "转化无懈取消其他角色的延时锦囊"],
+		["useCardAfter", { ...delayed, getParent: () => ({ _trigger: { name: "phaseJudge", player: target, cancelled: false } }) }, false, "判定未取消"],
+		["useCardAfter", { player, card: sha }, false, "一般用牌"],
 	];
-	for (const item of cases) {
-		player.hand = item.hand;
+	for (const [name, event, expected, label] of cases) {
+		assert(Object.values(draw.trigger).flat().includes(name), label + "应登记触发时机");
+		const matches = Boolean(draw.filter(event, player, name));
+		equal(matches, expected, label);
 		player.drawCalls.length = 0;
-		await drawSkill.content({}, { card: sha }, player);
-		equal(player.drawCalls.join(","), String(item.expected), item.name);
+		if (matches) await draw.content({ triggername: name }, event, player);
+		equal(player.drawCalls.join(","), expected ? "2" : "", label + "摸牌数");
+	}
+	// 多闪场景中最后一张是普通闪，第一张来自该次杀的转化。
+	const multi = { ...blocked, responded: { card: shan } };
+	player.actionHistory[0].useCard.push({ player, card: shan, skill: "ysgsmanyue_backup", getParent: name => name === "sha" && multi });
+	assert(draw.filter(multi, player, "shaUnhirt"), "同次杀中先用的转化闪也生效");
+	assert(!draw.filter({ ...multi }, player, "shaUnhirt"), "不同杀的转化记录互不影响");
+});
+
+await check("满月：结束阶段按体力上限补手牌，不受手牌种类影响", async () => {
+	const { refill } = skills.ysgsmanyue.subSkill;
+	assert(skills.ysgsmanyue.group.includes("ysgsmanyue_refill"), "应登记补牌子技能");
+	equal(refill.trigger.player, "phaseJieshuBegin", "结束阶段开始时触发");
+	for (const hand of [[], [sha], [tao], [shandian, lebu], [sha, tao, juedou], [sha, tao, shan, lebu], [sha, shan, lebu, bingliang, tao]]) {
+		const player = makePlayer({ hp: 1, maxHp: 4, hand });
+		equal(refill.filter({}, player), hand.length < 4, "手牌低于体力上限才补牌");
+		if (refill.filter({}, player)) await refill.content({}, {}, player);
+		equal(player.drawCalls.join(","), hand.length < 4 ? String(4 - hand.length) : "", "补牌张数");
 	}
 });
 
@@ -1529,9 +1570,10 @@ function loadHostMethod(source, name) {
 
 await check("满月 AI：本体 effect_use/effect 实际调用招降权重", () => {
 	_status.mode = "versus";
-	const hostFile = path.join(root, "..", "..", "src", "noname", "get", "index.js");
+	assert(hostSourceDir, "找不到本体源码，请设置 NONAME_ROOT 后验证 AI 调用路径");
+	const hostFile = path.join(hostSourceDir, "get", "index.js");
 	assert(fs.existsSync(hostFile), "本体源码不存在，无法验证 AI 调用路径");
-	const contentFile = path.join(root, "..", "..", "src", "noname", "library", "element", "content.ts");
+	const contentFile = path.join(hostSourceDir, "library", "element", "content.ts");
 	const contentSource = fs.readFileSync(contentFile, "utf8");
 	assert(contentSource.includes('next.set("ai", event.ai || get.effect_use);'), "本体使用牌目标选择应走 get.effect_use");
 	const hostSource = fs.readFileSync(hostFile, "utf8");
@@ -1617,10 +1659,10 @@ function loadSaveFilterTarget(source) {
 let hostTargetChain;
 function installHostTargetChain() {
 	if (hostTargetChain) return hostTargetChain;
-	const src = path.join(root, "..", "..", "src", "noname");
-	const gameFile = path.join(src, "game", "index.js");
-	const libFile = path.join(src, "library", "index.js");
-	const getFile = path.join(src, "get", "index.js");
+	assert(hostSourceDir, "找不到本体源码，请设置 NONAME_ROOT 后验证目标数量链路");
+	const gameFile = path.join(hostSourceDir, "game", "index.js");
+	const libFile = path.join(hostSourceDir, "library", "index.js");
+	const getFile = path.join(hostSourceDir, "get", "index.js");
 	if (!fs.existsSync(gameFile) || !fs.existsSync(libFile) || !fs.existsSync(getFile)) return null;
 	const checkMod = loadHostMethod(fs.readFileSync(gameFile, "utf8"), "checkMod");
 	const selectTarget = loadHostMethod(fs.readFileSync(libFile, "utf8"), "selectTarget");
@@ -1638,7 +1680,7 @@ await check("满月：本体 selectTarget 链路把普通/转换桃限制为单�
 	_status.mode = "versus";
 	const chain = installHostTargetChain();
 	assert(chain, "本体源码不存在，无法验证目标数量链路");
-	const playerFile = path.join(root, "..", "..", "src", "noname", "library", "element", "player.js");
+	const playerFile = path.join(hostSourceDir, "library", "element", "player.js");
 	assert(fs.readFileSync(playerFile, "utf8").includes("next.selectTarget = lib.filter.selectTarget;"), "chooseToUse 应默认使用 lib.filter.selectTarget");
 	game.zhu = null;
 	game.friendZhu = null;
@@ -1674,7 +1716,7 @@ await check("满月：本体 selectTarget 链路把普通/转换桃限制为单�
 	const dyingRange = get.select(_status.event.selectTarget);
 	equal(dyingRange[0], -1, "濒死救援保留本体目标下限");
 	equal(dyingRange[1], -1, "濒死救援保留本体目标上限");
-	const contentSource = fs.readFileSync(path.join(root, "..", "..", "src", "noname", "library", "element", "content.ts"), "utf8");
+	const contentSource = fs.readFileSync(path.join(hostSourceDir, "library", "element", "content.ts"), "utf8");
 	const saveFilter = loadSaveFilterTarget(contentSource);
 	assert(saveFilter, "应能读取本体濒死救援 filterTarget");
 	ui.selected = { targets: [] };
@@ -1874,100 +1916,70 @@ await check("感化 AI：公开防御期望与私人真实防御", () => {
 	assert(actualDefense.score < actualAttack.score, "目标实际防御牌应降低其投降倾向");
 });
 
-await check("日冕：准备阶段从牌堆获得四花色各一张", async () => {
-	const shared = skills.ysgsganhua;
-	const prepare = skills.rmgsrimian.subSkill.prepare;
-	const mark = skills.rmgsrimian.subSkill.mark;
-	assert(prepare, "应存在准备阶段子技能");
-	assert(skills.rmgsrimian.group.includes("rmgsrimian_prepare"), "日冕组应包含准备阶段子技能");
-	equal(prepare.trigger.player, "phaseZhunbeiBegin", "准备阶段触发时机");
-	const makeEclipse = (hand, pile) => {
-		const player = makePlayer({ name: "日冕高斯", skills: ["rmgsrimian"], hand });
-		ui.cardPile = { childNodes: pile };
-		return player;
-	};
-	const originalRandom = Math.random;
+await check("日冕：每回合每种花色首次使用后获得一张异花色牌，跨回合重置", async () => {
+	const { gain, suits, mark } = skills.rmgsrimian.subSkill;
+	equal(gain.trigger.player, "useCardAfter", "使用牌后触发");
+	const player = makePlayer({ name: "日冕高斯", skills: ["rmgsrimian"] });
+	const used = player.actionHistory[0].useCard;
+	for (const suit of ["heart", "diamond", "spade", "club", "none"]) {
+		const first = { card: makeCard("sha", suit, 7) };
+		const second = { card: makeCard("shan", suit, 8) };
+		used.push(first, second);
+		equal(gain.filter(first, player), suit !== "none", "仅四种有效花色首次使用触发");
+		assert(!gain.filter(second, player), "本回合同花色第二次使用不触发");
+	}
+	await suits.content({}, {}, player);
+	equal(player.storage.rmgsrimian.join(","), "heart,diamond,spade,club", "标记仅记录四种有效花色");
+	player.actionHistory.push({ useCard: [], respond: [] });
+	await suits.content({}, {}, player);
+	equal(player.storage.rmgsrimian.length, 0, "新回合清空已用花色");
+	const event = { card: makeCard("sha", "heart", 9) };
+	player.actionHistory.at(-1).useCard.push(event);
+	assert(gain.filter(event, player), "新回合红桃再次触发");
+
+	// 模拟本体数组 randomGet，分别选择首、末候选，避免依赖随机结果。
+	const descriptor = Object.getOwnPropertyDescriptor(Array.prototype, "randomGet");
+	let pick = 0;
+	Object.defineProperty(Array.prototype, "randomGet", { configurable: true, value() { return this.at(pick); } });
+	const originalPile = ui.cardPile;
 	try {
-		// 四花色齐全：每种恰好一张，全部来自当前牌堆，不重复
-		const fullPile = [
-			makeCard("sha", "heart", 1, "basic", { damage: 1 }),
-			makeCard("sha", "heart", 2, "basic", { damage: 1 }),
-			makeCard("sha", "diamond", 3, "basic", { damage: 1 }),
-			makeCard("sha", "spade", 4, "basic", { damage: 1 }),
-			makeCard("sha", "club", 5, "basic", { damage: 1 }),
-		];
-		let player = makeEclipse([sha, tao], fullPile);
-		equal(prepare.filter({ name: "phaseZhunbeiBegin" }, player), true, "准备阶段固定触发（不再比较伤害/非伤害）");
-		await prepare.content({}, { name: "phaseZhunbeiBegin" }, player);
-		equal(player.gainCalls.length, 1, "应获得一次牌");
-		equal(player.gainCalls[0].animate, "gain2", "沿用原有获得动画");
-		const gained = player.gainCalls[0].cards;
-		equal(gained.length, 4, "四花色齐全时获得4张");
-		equal(new Set(gained.map(card => get.suit(card, false))).size, 4, "四种花色各一张");
-		assert(gained.every(card => fullPile.includes(card)), "只从当前牌堆获得实体牌");
-		equal(new Set(gained).size, gained.length, "同一张实体牌不重复");
-		// 新牌经既有 gainAfter 标记刷新拿到日冕标记
-		await mark.content({}, {}, player);
-		for (const card of gained) {
-			assert(card.hasGaintag(`rmgsrimian_mark_${card.suit}`), `${card.suit} 新牌应带花色标记`);
+		const same = makeCard("sha", "heart", 1);
+		const invalid = makeCard("sha", "none", 2);
+		const first = makeCard("sha", "club", 3);
+		const last = makeCard("shan", "spade", 4);
+		for (const [index, expected] of [[0, first], [-1, last]]) {
+			pick = index;
+			ui.cardPile = { childNodes: [same, invalid, first, last, makeCard("sha", "none", 5), makeCard("shan", "heart", 6)] };
+			const before = player.gainCalls.length;
+			await gain.content({}, event, player);
+			equal(player.gainCalls.length, before + 1, "获得一次牌");
+			const gained = player.gainCalls.at(-1);
+			equal(gained.animate, "gain2", "获得动画");
+			equal(gained.cards.length, 1, "每次只获得一张");
+			equal(gained.cards[0], expected, "只从异花色的实体中随机获得");
+			await mark.content({}, {}, player);
+			assert(expected.hasGaintag("rmgsrimian_mark_" + expected.suit), "新牌应带花色标记");
 		}
-
-		// 伤害/非伤害数量相等或不相等都固定执行
-		for (const hand of [[sha, tao], [sha, sha, tao]]) {
-			player = makeEclipse(hand, [makeCard("shan", "diamond", 6, "basic", { respondShan: 1 })]);
-			equal(prepare.filter({ name: "phaseZhunbeiBegin" }, player), true, "手牌构成不影响触发");
-			await prepare.content({}, { name: "phaseZhunbeiBegin" }, player);
-			equal(player.gainCalls[0].cards.length, 1, "只有一种花色时获得一张");
+		for (const pile of [[], [same, invalid]]) {
+			const bgmBefore = game.bgmCalls.length;
+			ui.cardPile = { childNodes: pile };
+			await gain.content({}, event, player);
+			equal(player.gainCalls.length, 2, "无其他花色时不获得牌");
+			equal(game.bgmCalls.length, bgmBefore, "无其他花色时不播放音效");
 		}
-
-		// 缺少花色：跳过缺的花色，其余照常
-		player = makeEclipse([], [
-			makeCard("sha", "heart", 7, "basic", { damage: 1 }),
-			makeCard("sha", "spade", 8, "basic", { damage: 1 }),
-		]);
-		await prepare.content({}, { name: "phaseZhunbeiBegin" }, player);
-		const partial = player.gainCalls[0].cards;
-		equal(partial.length, 2, "缺两种花色时获得剩下的两张");
-		equal(JSON.stringify(partial.map(card => get.suit(card, false)).sort()), JSON.stringify(["heart", "spade"]), "只获得存在的花色");
-
-		// 空牌堆：不获得、不报错、不播无意义的技能音效
-		const bgmBefore = game.bgmCalls.length;
-		player = makeEclipse([], []);
-		await prepare.content({}, { name: "phaseZhunbeiBegin" }, player);
-		equal(player.gainCalls.length, 0, "空牌堆不获得牌");
-		equal(game.bgmCalls.length, bgmBefore, "空牌堆不播放技能音效");
-
-		// 同一花色多张时随机，不同 Math.random 取到不同实体牌
-		const randomPile = [
-			makeCard("sha", "heart", 9, "basic", { damage: 1 }),
-			makeCard("sha", "heart", 10, "basic", { damage: 1 }),
-		];
-		Math.random = () => 0;
-		player = makeEclipse([], randomPile);
-		await prepare.content({}, { name: "phaseZhunbeiBegin" }, player);
-		const firstRandom = player.gainCalls[0].cards[0];
-		Math.random = () => 0.99;
-		player = makeEclipse([], randomPile);
-		await prepare.content({}, { name: "phaseZhunbeiBegin" }, player);
-		const lastRandom = player.gainCalls[0].cards[0];
-		assert(firstRandom !== lastRandom, "随机抽取不应固定第一张");
-		Math.random = originalRandom;
-
-		// 没有日冕时不触发；月神变身后的下一个准备阶段正常触发
-		const noSkill = makePlayer({ name: "无日冕", skills: [], hand: [] });
-		equal(prepare.filter({ name: "phaseZhunbeiBegin" }, noSkill), false, "没有日冕不触发");
-		const moon = makePlayer({ name: "月神高斯", skills: ["ysgsmanyue", "ysgsganhua"], hand: [sha, tao, tao] });
-		assert(!moon.skills.includes("rmgsrimian"), "变身前的月神没有日冕");
-		await shared.switchToCorona(moon);
-		equal(moon.name1, "日冕高斯", "变身应切换为日冕高斯");
-		assert(moon.skills.includes("rmgsrimian"), "变身后应获得日冕");
-		ui.cardPile = { childNodes: [makeCard("shan", "club", 11, "basic", { respondShan: 1 })] };
-		equal(prepare.filter({ name: "phaseZhunbeiBegin" }, moon), true, "变身后的下一个准备阶段应触发");
-		await prepare.content({}, { name: "phaseZhunbeiBegin" }, moon);
-		equal(moon.gainCalls[0].cards.length, 1, "变身后按现有花色获得");
+		const moon = makePlayer();
+		assert(!moon.hasSkill("rmgsrimian"), "月神变身前没有日冕");
+		await skills.ysgsganhua.switchToCorona(moon);
+		assert(moon.hasSkill("rmgsrimian"), "变身后获得日冕");
+		moon.actionHistory[0].useCard.push(event);
+		ui.cardPile = { childNodes: [first] };
+		assert(gain.filter(event, moon), "变身后首次使用相应花色也触发");
+		await gain.content({}, event, moon);
+		equal(moon.gainCalls[0].cards[0], first, "变身后可获得不同花色的牌");
 	} finally {
-		Math.random = originalRandom;
-		ui.cardPile = { childNodes: [] };
+		if (descriptor) Object.defineProperty(Array.prototype, "randomGet", descriptor);
+		else delete Array.prototype.randomGet;
+		ui.cardPile = originalPile;
 	}
 });
 

@@ -116,12 +116,12 @@ const compatCache = new Map();
  * 其它扩展的过滤器），缓存它会把一次异常当成永久结论。
  */
 export function isRogueSkillAllowed(skillId) {
-	return isAllowedWithDerivations(skillId, getDerivedOnlySkills());
+	return !getDerivedOnlySkills().has(skillId) && passesRogueSkillFilters(skillId);
 }
 
-/** 整池构建复用同一份关系表，单条复查则由上面的公开入口现算。 */
-function isAllowedWithDerivations(skillId, derivedOnly) {
-	if (typeof skillId !== "string" || !skillId || derivedOnly.has(skillId)) {
+/** 仅检查肉鸽兼容性和本体过滤器。调用方须先排除纯派生技，或确认技能来自角色初始技能表。 */
+export function passesRogueSkillFilters(skillId) {
+	if (typeof skillId !== "string" || !skillId) {
 		return false;
 	}
 	const def = lib.skill?.[skillId];
@@ -196,10 +196,7 @@ export function getShopPool() {
 	const derivedOnly = getDerivedOnlySkills();
 	const list = [];
 	for (const id of ids) {
-		if (blocked.has(id)) {
-			continue;
-		}
-		if (!isAllowedWithDerivations(id, derivedOnly)) {
+		if (blocked.has(id) || derivedOnly.has(id) || !passesRogueSkillFilters(id)) {
 			continue;
 		}
 		list.push({ id, price: 100 });

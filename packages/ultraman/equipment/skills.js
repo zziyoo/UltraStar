@@ -1,66 +1,67 @@
 import { lib, game, get, _status } from "../../../../../noname.js";
 
+function getCloak(player) {
+	for (let i = 1; i <= 6; i++) {
+		const card = player.getEquip("atpf" + i);
+		if (card) return card;
+	}
+}
+
+function cloakChoices(event, player) {
+	return ["sha", "shan"].filter(name => {
+		const card = { name, isCard: true };
+		if (!event.filterCard?.(card, player, event)) return false;
+		return event.name !== "chooseToRespond" || lib.filter.cardRespondable?.(card, player, event) !== false;
+	});
+}
+
 export function registerEquipmentSkills() {
 	lib.skill.atpf_skill = {
 		equipSkill: true,
 		trigger: { player: ["chooseToRespondBegin", "chooseToUseBegin"] },
 		filter(event, player) {
-			if (event.responded) return false;
-			if (event.atpf_skill) return false;
-			if (player === _status.currentPhase) return false;
-			const card = player.getEquip("atpf1") || player.getEquip("atpf2") || player.getEquip("atpf3") || player.getEquip("atpf4") || player.getEquip("atpf5") || player.getEquip("atpf6");
-			if (!card) return false;
-			return (event.filterCard({ name: "sha" }, player, event) || event.filterCard({ name: "shan" }, player, event));
+			if (event.responded || event.atpf_skill || player === _status.currentPhase) return false;
+			return !!getCloak(player) && cloakChoices(event, player).length > 0;
 		},
 		check(event, player) {
-			if (event.ai) {
-				const tmp = _status.event;
-				_status.event = event;
-				let result = event.ai({ name: "shan" }, player, event);
-				if (!result) result = event.ai({ name: "sha" }, player, event);
+			if (!event.ai) return true;
+			const tmp = _status.event;
+			_status.event = event;
+			try {
+				return cloakChoices(event, player).some(name => event.ai({ name, isCard: true }, player, event) > 0);
+			} finally {
 				_status.event = tmp;
-				return result > 0;
 			}
-			return true;
 		},
 		async content(event, trigger, player) {
+			const cloak = getCloak(player);
+			if (!cloak) return;
+			const choices = cloakChoices(trigger, player);
+			if (!choices.length) return;
+			let name = choices[0];
+			if (choices.length > 1) {
+				const list = choices.map(id => ["基本", "", id]);
+				const result = await player.chooseButton(["奥特披风：选择要判定使用的牌", [list, "vcard"]], true).forResult();
+				name = result.links?.[0]?.[2];
+				if (!choices.includes(name)) return;
+			}
 			trigger.atpf_skill = true;
-			const list = [];
-			if (trigger.filterCard({ name: "sha" }, player, trigger)) list.push(["基本", "", "sha"]);
-			if (trigger.filterCard({ name: "shan" }, player, trigger)) list.push(["基本", "", "shan"]);
-			let atpfName = null;
-			if (list.length === 1) {
-				atpfName = list[0][2];
-			} else if (list.length > 1) {
-				const btnResult = await player.chooseButton(["奥特披风：选择要判定使用的牌", [list, "vcard"]], true).forResult();
-				if (btnResult?.links?.length) {
-					atpfName = btnResult.links[0][2];
-				}
-			} else {
+			const suit = get.suit(cloak);
+			const judge = player.judge(card => get.suit(card) !== suit ? 1.5 : -0.5);
+			judge.judge2 = result => result.bool;
+			const result = await judge.forResult();
+			if (!(result?.judge > 0)) return;
+
+			if (trigger.name === "chooseToUse" && name === "sha") {
+				// 只替换选牌部分，沿用原事件的目标限制、数量与距离规则。
+				trigger.untrigger("currentOnly");
+				trigger.set("_backupevent", "atpf_skill_sha");
+				trigger.backup("atpf_skill_sha");
 				return;
 			}
-			if (atpfName) {
-				const judgeEvent = await player.judge(function(judgeCard) {
-					if (get.suit(judgeCard) !== "heart") {
-						return 1.5;
-					}
-					return -0.5;
-				});
-				if (!judgeEvent) return;
-				judgeEvent.judge2 = function(result) {
-					return result.bool;
-				};
-				if (judgeEvent.result.judge > 0) {
-					if (trigger.name === "chooseToUse") {
-						const vcard = new lib.element.VCard({ name: atpfName });
-						await player.chooseUseTarget(vcard, true, false);
-					} else {
-						trigger.set("responded", true);
-						trigger.result = { bool: true, card: { name: atpfName, isCard: true } };
-						trigger.set("untrigger", true);
-					}
-				}
-			}
+			trigger.untrigger();
+			trigger.set("responded", true);
+			trigger.result = { bool: true, card: { name, isCard: true } };
 		},
 		ai: {
 			respondShan: true,
@@ -68,6 +69,12 @@ export function registerEquipmentSkills() {
 			freeShan: true,
 			freeSha: true,
 		},
+	};
+	lib.skill.atpf_skill_sha = {
+		viewAs: { name: "sha", isCard: true },
+		filterCard: () => false,
+		selectCard: -1,
+		log: false,
 	};
 	lib.skill.sgb_skill = {
 		equipSkill: true,
@@ -121,25 +128,24 @@ export function registerEquipmentSkills() {
 			if (card && get.type(card) === "delay") {
 				if (get.attitude(player, target) > 0) return true;
 			}
-			let parent = event.getParent();
-			while (parent) {
-				if (parent.player && parent.player !== target && parent.name !== "useCard") {
-					return true;
-				}
-			}
-			return false;
+			// 实际被终止的是判定的直接父事件。
+			const parent = event.getParent(1, true);
+			return !!parent?.player && parent.player !== target && parent.name !== "useCard";
 		},
 		prompt2(event, player) {
 			return "是否发动【奥特哑铃】终止此次判定";
 		},
 		async content(event, trigger, player) {
-			const evt = trigger.getParent();
+			const evt = trigger.getParent(1, true);
+			if (!evt) return;
 			evt.finish();
 			evt._triggered = null;
 			if (evt.name.startsWith("pre_")) {
-				const evtx = evt.getParent();
-				evtx.finish();
-				evtx._triggered = null;
+				const evtx = evt.getParent(1, true);
+				if (evtx) {
+					evtx.finish();
+					evtx._triggered = null;
+				}
 			}
 			const nexts = trigger.next.slice();
 			for (let i = nexts.length - 1; i >= 0; i--) {

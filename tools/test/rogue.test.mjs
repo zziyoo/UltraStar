@@ -2319,9 +2319,13 @@ check("循环按钮：每场战斗结束额外补一次技能商城刷新", () =
 	}
 	assertEqual(shopRun.shopRefreshesRemaining, 1, "基础 2 次刷完还剩 1 次（循环按钮给的）");
 	const third = shop.refreshSkillOffers(shopRun, () => 0, [], pool);
-	assert(third.ok, "第 3 次刷新可用（基础额度之外的额外机会）");
+	assert(third.ok && !third.paid, "第 3 次刷新消耗循环按钮提供的免费次数");
 	assertEqual(third.run.shopRefreshesRemaining, 0, "额外那次也用掉");
-	assert(!shop.refreshSkillOffers(third.run, () => 0, [], pool).ok, "真的用光了");
+	assertEqual(third.run.currency.gold, won.run.currency.gold, "三次免费刷新不扣金币");
+	const cost = shop.getPaidRefreshPrice(third.run);
+	const fourth = shop.refreshSkillOffers({ ...third.run, currency: { ...third.run.currency, gold: cost } }, () => 0, [], pool);
+	assert(fourth.ok && fourth.paid, "免费额度用完后按金币刷新");
+	assertEqual(fourth.run.currency.gold, 0, "按本关第一次付费刷新价格扣款");
 	return "每战 +1 / 可持久化 / 真能多刷";
 });
 
@@ -5817,6 +5821,7 @@ check("Boss 来源按需抽取：凑够三个来源就停手，不再对全库�
 			`按需抽取只走了 ${lazyScan} 名角色，应远小于全量扫描的 ${fullScan} 名`);
 		assert(lazyScan <= 20,
 			`按需抽取的扫描人数应贴着「凑够三名」这个量级：${lazyScan}`);
+		return `技能表读取次数：按需 ${lazyScan}，全量 ${fullScan}`;
 	} finally {
 		for (const id of Object.keys(fixtures)) {
 			if (prevCharacter[id] === undefined) {
@@ -5841,7 +5846,6 @@ check("Boss 来源按需抽取：凑够三个来源就停手，不再对全库�
 			lib.translate.noise_shared_info = prevInfo;
 		}
 	}
-	return "凑够即停：扫描人数远小于全量";
 });
 
 check("Boss 来源抽取的公平性：资格池均匀排列，各合法来源中签概率一致", () => {

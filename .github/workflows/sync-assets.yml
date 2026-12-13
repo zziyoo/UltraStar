@@ -21,38 +21,16 @@ jobs:
     name: 登记新增素材
     runs-on: ubuntu-latest
     steps:
-      # 完整历史：需要与推送前提交做 git diff 才能判定"新增"
-      - name: 检出仓库（完整历史）
+      - name: 检出仓库
         uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
 
       - name: 安装 Node
         uses: actions/setup-node@v5
         with:
           node-version: "22"
 
-      # 对比基线取推送前提交；force push / 新分支导致 before 不可达时退回父提交，
-      # 首次推送（无父提交）无法判定新增，跳过
-      - name: 登记新增素材到清单
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE" 2>/dev/null; then
-            BEFORE=$(git rev-parse HEAD~1 2>/dev/null || true)
-          fi
-          if [ -z "$BEFORE" ]; then
-            echo "无法确定对比基线（首次推送且无父提交），跳过同步"
-            exit 0
-          fi
-          mapfile -t files < <(git diff --name-only --diff-filter=A "$BEFORE" "$GITHUB_SHA" -- assets/ \
-            | grep -Ei '\.(jpg|jpeg|png|gif|webp|mp3|wav|ogg)$' || true)
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "本次推送未新增图片/语音，清单无需更新"
-            exit 0
-          fi
-          printf '检测到新增素材：\n%s\n' "${files[@]}"
-          node tools/update-manifest.mjs "${files[@]}"
+      - name: 补登所有已跟踪的图片和音频
+        run: node tools/update-manifest.mjs --all
 
       - name: 校验素材清单与引用
         run: node tools/check/check-assets.mjs .
