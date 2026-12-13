@@ -3,10 +3,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveNonameSource } from "./noname-source.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..", "..");
-const appRoot = path.join(root, "..", "..");
+const hostSourceDir = resolveNonameSource(root);
 const pack = path.join(root, "packages", "ultraman", "packs", "daybreak");
 
 function loadExports(file, names) {
@@ -130,11 +131,9 @@ function loadHostMethod(source, name) {
 	return new Function("get", "game", "lib", "_status", "ui", `return (function ${method});`)(get, game, lib, _status, {});
 }
 
-const hostPlayerFile = path.join(appRoot, "src", "noname", "library", "element", "player.js");
-const hostAvailable = fs.existsSync(hostPlayerFile);
 let hasSkillTag, hasUsableCard, hasSha;
-if (hostAvailable) {
-	const hostSource = fs.readFileSync(hostPlayerFile, "utf8");
+if (hostSourceDir) {
+	const hostSource = fs.readFileSync(path.join(hostSourceDir, "library", "element", "player.js"), "utf8");
 	hasSkillTag = loadHostMethod(hostSource, "hasSkillTag");
 	hasUsableCard = loadHostMethod(hostSource, "hasUsableCard");
 	hasSha = loadHostMethod(hostSource, "hasSha");
@@ -175,7 +174,7 @@ function makeHostPlayer({ hand = [], equipment = [], special = [] } = {}) {
 			return list;
 		},
 	};
-	if (hostAvailable) {
+	if (hostSourceDir) {
 		player.hasSkillTag = hasSkillTag;
 		player.hasUsableCard = hasUsableCard;
 		player.hasSha = hasSha;
@@ -268,7 +267,7 @@ await check("极力：合法非伤害牌正常识别，装备区与手牌一致"
 });
 
 await check("极力：本体 hasSha/hasSkillTag/hasUsableCard 路径与筛选一致", () => {
-	assert(hostAvailable, "本体源码不存在，无法验证 AI 调用路径");
+	assert(hostSourceDir, "找不到本体源码，请设置 NONAME_ROOT 后验证 AI 调用路径");
 	for (const card of [lightning, fulei]) {
 		const player = makeHostPlayer({ hand: [card] });
 		_status.event = makeEvent("chooseToUse", "phase", player);
