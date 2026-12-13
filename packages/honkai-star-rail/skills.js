@@ -1281,7 +1281,7 @@ export const skills = {
 		forced: true,
 		locked: false,
 		filter(event, player) {
-			const silong = game.players.find(p => p.name === "死龙") ?? game.dead.find(p => p.name === "死龙");
+			const silong = game.players.find(p => p.name === "死龙" && p._trueMe === player) ?? game.dead.find(p => p.name === "死龙" && p._trueMe === player);
 			if (!silong) return false;
 			if (event.name === "changeHp") {
 				if (!event.player || event.player.name === "死龙") return false;
@@ -1294,7 +1294,7 @@ export const skills = {
 			return true;
 		},
 		async content(event, trigger, player) {
-			const silong = game.players.find(p => p.name === "死龙") ?? game.dead.find(p => p.name === "死龙");
+			const silong = game.players.find(p => p.name === "死龙" && p._trueMe === player) ?? game.dead.find(p => p.name === "死龙" && p._trueMe === player);
 			if (!silong) return;
 			let count = 0;
 			if (trigger.name === "changeHp") {
@@ -1320,19 +1320,21 @@ export const skills = {
 			gamestart: {
 				trigger: { global: "phaseBefore" },
 				filter(event, player) {
-					if (player.name !== "遐蝶") return false;
+					if (![player.name, player.name1, player.name2].includes("遐蝶")) return false;
 					return game.phaseNumber === 0;
 				},
 				forced: true,
 				priority: 20,
 				async content(event, trigger, player) {
-					if (game.players.some(p => p.name === "死龙")) return;
+					if (![player.name, player.name1, player.name2].includes("遐蝶")) return;
+					if (game.players.concat(game.dead).some(p => p.name === "死龙" && p._trueMe === player)) return;
 					let silong;
 					if (_status.connectMode) {
 						silong = await game.addPlayerOL(player, "死龙", null, true);
 					} else {
 						silong = await game.addPlayerOL(player, "死龙", null, false, { animation: true });
 					}
+					if (!silong) return;
 					if (!silong.parentNode && ui.arena) {
 						ui.arena.appendChild(silong);
 						game.arrangePlayers();
@@ -1346,6 +1348,12 @@ export const skills = {
 					silong.storage.sl_resting = true;
 					game.broadcastAll(
 						(silong, player) => {
+							silong._trueMe = player;
+							silong.identity = player.identity;
+							silong.side = player.side;
+							silong.maxHp = 34;
+							silong.hp = 34;
+							silong.storage.sl_resting = true;
 							silong.node.identity.firstChild.innerHTML = player.node.identity.firstChild.innerHTML;
 							silong.node.identity.dataset.color = player.node.identity.dataset.color;
 							silong.classList.add("out");
@@ -1366,7 +1374,7 @@ export const skills = {
 				forced: true,
 				locked: true,
 				async content(event, trigger, player) {
-					const silong = game.players.find(p => p.name === "死龙");
+					const silong = game.players.find(p => p.name === "死龙" && p._trueMe === player);
 					if (!silong) return;
 					if (silong.storage.sl_resting) {
 						game.playSkillBgm("fuxiao");
@@ -1388,9 +1396,9 @@ export const skills = {
 				silent: true,
 				filter(event, player) {
 					if (get.mode() === "identity") return false;
-					if (player.name !== "遐蝶") return false;
+					if (![player.name, player.name1, player.name2].includes("遐蝶")) return false;
 					if (!player.isAlive()) return false;
-					const silong = game.players.find(p => p.name === "死龙");
+					const silong = game.players.find(p => p.name === "死龙" && p._trueMe === player);
 					return silong && !silong.isDead();
 				},
 				async content(event, trigger, player) {
@@ -1526,7 +1534,7 @@ export const skills = {
 		},
 		filterTarget(card, player, target) {
 			if (target === player) return false;
-			const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+			const xiadie = player._trueMe;
 			if (xiadie && target === xiadie) return false;
 			return true;
 		},
@@ -1546,7 +1554,7 @@ export const skills = {
 			order: 11,
 			result: {
 				player(player) {
-					const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+					const xiadie = player._trueMe;
 					if (!xiadie) return -10;
 					const enemies = game.players.filter(p => {
 						if (p === player) return false;
@@ -1561,7 +1569,7 @@ export const skills = {
 				},
 				target(player, target) {
 					if (target === player) return 0;
-					const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+					const xiadie = player._trueMe;
 					if (xiadie && target === xiadie) return 0;
 					if (!xiadie) return 0;
 					if (get.attitude(xiadie, target) > 0) return 0;
@@ -1585,7 +1593,7 @@ export const skills = {
 			return `是否对 ${get.translation(event.player)} 发动【荫蔽】？`;
 		},
 		check(event, player) {
-			const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+			const xiadie = player._trueMe;
 			if (!xiadie) return false;
 			if (event.player === xiadie) return true;
 			const att = get.attitude(xiadie, event.player);
@@ -1609,7 +1617,7 @@ export const skills = {
 			effect: {
 				target_use(card, player, target, current, isLink) {
 					if (target.name === "死龙" && target.hp - current <= 0) {
-						const xiadie = target._trueMe ?? game.players.find(p => p.hasSkill("xdanchao"));
+						const xiadie = target._trueMe;
 						if (xiadie && get.attitude(xiadie, player) > 0) {
 							return [0.5, 1];
 						}
@@ -1709,7 +1717,7 @@ export const skills = {
 					if (player.name !== "死龙") return false;
 					if (!game.players.includes(player)) return false;
 					if (!player.isAlive()) return false;
-					const xiadie = player._trueMe ?? game.players.find(p => p.hasSkill("xdanchao")) ?? game.dead.find(p => p.hasSkill("xdanchao"));
+					const xiadie = player._trueMe;
 					if (!xiadie) return false;
 					return event.player === xiadie;
 				},
@@ -2103,9 +2111,10 @@ export const skills = {
 				forced: true,
 				priority: 20,
 				filter(event, player) {
-					return (event.name !== "phase" || game.phaseNumber === 0) && !game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
+					return [player.name, player.name1, player.name2].includes("风堇") && (event.name !== "phase" || game.phaseNumber === 0) && !game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
 				},
 				async content(event, trigger, player) {
+					if (![player.name, player.name1, player.name2].includes("风堇")) return;
 					if (game.players.find(current => current.name === "小伊卡" && current._trueMe === player)) return;
 					const ika = await game.addPlayerOL(player, "小伊卡", null, true, { animate: false });
 					if (!ika) return;
