@@ -1,4 +1,4 @@
-// 大丽花【炽灼】多批次回归测试。
+// 大丽花【炽灼】整池结算回归测试。
 // 桩件按本体源码复刻事件链与派发顺序，改动前先确认它能复现旧实现的两个已证实 Bug：
 //   resources/app/src/noname/library/element/content.ts:10153-10190（useCardToTargeted 由 useCard 逐目标触发，targets 全量、target 当前目标，父事件是 useCard）
 //   resources/app/src/noname/library/element/content.ts:10344-10353（牌结算事件 next.card = event.card，同一 VCard 对象）
@@ -818,7 +818,7 @@ async function case2() {
 	check("2-回合结束回收", sameSet(关羽.getCards("h"), batchA), `手牌${关羽.getCards("h").length}张`);
 }
 
-/** 3：A 扣置后 B 再次触发炽灼并造成伤害 —— 只回收 B */
+/** 3：A 扣置后 B 再次触发炽灼并造成伤害 —— 全部回收 */
 async function case3() {
 	const { 大丽花, 关羽 } = setup();
 	giveCards(关羽, [["h", ["sha"]], ["e", ["gudingdao"]]]);
@@ -830,11 +830,11 @@ async function case3() {
 	const batchB = 关羽.getCards("e");
 	await useCard(大丽花, makeCard("huosha"), [关羽], { damage: 1 });
 	check("3-B 加伤生效", 关羽.hp === 2, `hp=${关羽.hp} 期望2（1+炽灼1）`);
-	check("3-B 已回收进手牌", sameSet(关羽.getCards("h"), batchB), `手牌${关羽.getCards("h").length}张`);
+	check("3-全部回收进手牌", sameSet(关羽.getCards("h"), [...batchA, ...batchB]), `手牌${关羽.getCards("h").length}张`);
 	check("3-装备区已空", 关羽.getCards("e").length === 0, `装备区${关羽.getCards("e").length}张`);
-	check("3-A 未被动", sameSet(held(关羽), batchA), `扩展区${held(关羽).map(c => c.name).join()}`);
+	check("3-扩展区清空", held(关羽).length === 0, `扩展区${held(关羽).map(c => c.name).join()}`);
 	await endPhase(大丽花);
-	check("3-回合结束回收 A", sameSet(关羽.getCards("h"), [...batchA, ...batchB]), `手牌${关羽.getCards("h").length}张`);
+	check("3-回合结束不重复回收", sameSet(关羽.getCards("h"), [...batchA, ...batchB]), `手牌${关羽.getCards("h").length}张`);
 }
 
 /** 4：A、B 均扣置并分别造成伤害 —— 分别加伤、分别回收 */
@@ -891,7 +891,7 @@ async function case6() {
 	check("6-分配后无 glory2", batchA.every(card => !card.classes.has("glory2")), "残留glory2");
 }
 
-/** 7：A、B 两批并存，B 造成致命伤害 —— 不能把 A 当成 B 的扣置牌 */
+/** 7：A、B 两批并存，B 造成致命伤害 —— 全部分配 */
 async function case7() {
 	const { 大丽花, 关羽 } = setup({ 大丽花: 4, 关羽: 1 });
 	const 张飞 = addPlayer("张飞");
@@ -902,16 +902,16 @@ async function case7() {
 	await useCard(大丽花, makeCard("sha"), [关羽], { responded: true });
 	plan({ control: ["装备区"] });
 	const batchB = 关羽.getCards("e");
-	plan({ cards: [batchB.slice()], target: [张飞] });
+	plan({ cards: [[...batchA, ...batchB]], target: [张飞] });
 	await useCard(大丽花, makeCard("huosha"), [关羽], { damage: 1 });
-	check("7-只分配 B", sameSet(张飞.getCards("h"), batchB), `张飞手牌${张飞.getCards("h").length}张`);
-	check("7-A 未被当成 B 分配", !张飞.getCards("h").some(card => batchA.includes(card)), `混入A批${张飞.getCards("h").filter(c => batchA.includes(c)).length}张`);
+	check("7-全部分配", sameSet(张飞.getCards("h"), [...batchA, ...batchB]), `张飞手牌${张飞.getCards("h").length}张`);
+	check("7-A 同样分配", batchA.every(card => 张飞.getCards("h").includes(card)), `混入A批${张飞.getCards("h").filter(c => batchA.includes(c)).length}张`);
 	check("7-A 不留无效扩展牌", held(关羽).length === 0, `扩展区${held(关羽).length}张`);
-	check("7-A 牌去向明确（本体死亡弃置）", batchA.every(card => card.area === "d"), `A批位置=${batchA.map(c => c.area).join()}`);
+	check("7-A 牌去向明确（所选角色获得）", batchA.every(card => card.area === "h"), `A批位置=${batchA.map(c => c.area).join()}`);
 	check("7-目标死亡", 关羽.dead, `dead=${关羽.dead}`);
 }
 
-/** 8：两名大丽花先后对同一目标发动 —— 来源独立 */
+/** 8：两名大丽花先后对同一目标发动 —— 致死牌对应发动者分配整池 */
 async function case8() {
 	resetWorld();
 	const 大丽花A = addPlayer("大丽花A", 4);
@@ -922,15 +922,21 @@ async function case8() {
 	大丽花B.addSkill("dlhchizhuo");
 	giveCards(关羽, [["h", ["sha", "tao"]], ["e", ["gudingdao", "huaping"]]]);
 	await startPhase(大丽花A);
-	plan({ control: ["手牌区"] });
+	plan({ control: ["手牌区", "cancel2"] });
 	const batchA = 关羽.getCards("h");
 	await useCard(大丽花A, makeCard("sha"), [关羽], { responded: true });
-	plan({ control: ["装备区"] });
+	plan({ control: ["cancel2", "装备区"] });
 	const batchB = 关羽.getCards("e");
-	plan({ cards: [batchB.slice()], target: [张飞] });
+	check("8-A 先扣置手牌", sameSet(held(关羽), batchA));
+	const choose = 大丽花B.chooseTarget;
+	大丽花B.chooseTarget = function (...args) {
+		check("8-B 执行整池分配", true);
+		return choose.apply(this, args);
+	};
+	plan({ cards: [[...batchA, ...batchB]], target: [张飞] });
 	await useCard(大丽花B, makeCard("huosha"), [关羽], { damage: 1 });
-	check("8-B 的牌由 B 分配", sameSet(张飞.getCards("h"), batchB), `张飞手牌${张飞.getCards("h").length}张`);
-	check("8-A 的牌未被 B 分配", !张飞.getCards("h").some(card => batchA.includes(card)));
+	check("8-整池由 B 分配", sameSet(张飞.getCards("h"), [...batchA, ...batchB]), `张飞手牌${张飞.getCards("h").length}张`);
+	check("8-A 的牌也由 B 分配", batchA.every(card => 张飞.getCards("h").includes(card)));
 	check("8-目标死亡", 关羽.dead, `dead=${关羽.dead}`);
 	check("8-未留下无效扩展牌", held(关羽).length === 0, `扩展区${held(关羽).length}张`);
 }
@@ -1048,19 +1054,19 @@ async function case14(form) {
 	const batchB = 关羽.getCards("e");
 	if (form === "video") {
 		const 张飞 = addPlayer("张飞");
-		plan({ cards: [batchB.slice()], target: [张飞] });
+		plan({ cards: [[...batchA, ...batchB]], target: [张飞] });
 	}
 	await useCard(大丽花, makeCard("huosha"), [关羽], { damage: 1 });
 	if (form === "online") {
-		check("14-联机下 B 回收进手牌", sameSet(关羽.getCards("h"), batchB), `手牌${关羽.getCards("h").length}张`);
+		check("14-联机下整池回收进手牌", sameSet(关羽.getCards("h"), [...batchA, ...batchB]), `手牌${关羽.getCards("h").length}张`);
 		check("14-联机下装备区已空", 关羽.getCards("e").length === 0, `装备区${关羽.getCards("e").length}张`);
-		check("14-联机下 A 保留", sameSet(held(关羽), batchA), `扩展区${held(关羽).length}张`);
+		check("14-联机下无残留", held(关羽).length === 0, `扩展区${held(关羽).length}张`);
 		await endPhase(大丽花);
-		check("14-联机下 A 回合结束回收", sameSet(关羽.getCards("h"), [...batchA, ...batchB]), `手牌${关羽.getCards("h").length}张`);
+		check("14-联机下回合结束不重复回收", sameSet(关羽.getCards("h"), [...batchA, ...batchB]), `手牌${关羽.getCards("h").length}张`);
 	} else {
 		const 张飞 = game.players.find(player => player.name === "张飞") ?? addPlayer("张飞");
-		check("14-录像下致死分配给所选角色", sameSet(张飞.getCards("h"), batchB), `张飞手牌${张飞.getCards("h").length}张`);
-		check("14-录像下 A 不当 B 分配", !张飞.getCards("h").some(card => batchA.includes(card)));
+		check("14-录像下致死全部分配给所选角色", sameSet(张飞.getCards("h"), [...batchA, ...batchB]), `张飞手牌${张飞.getCards("h").length}张`);
+		check("14-录像下 A 同样分配", batchA.every(card => 张飞.getCards("h").includes(card)));
 		check("14-录像下无无效扩展牌", held(关羽).length === 0, `扩展区${held(关羽).length}张`);
 	}
 	_status.connectMode = false;
@@ -1219,7 +1225,7 @@ for (const [label, runner] of cases) {
 }
 
 const failed = results.filter(item => !item.ok);
-console.log(`炽灼多批次用例：${results.length - failed.length}/${results.length} 条断言通过`);
+console.log(`炽灼整池结算用例：${results.length - failed.length}/${results.length} 条断言通过`);
 for (const item of results) {
 	console.log(`${item.ok ? "  ok" : "  FAIL"} ${item.label}${item.detail && !item.ok ? ` —— ${item.detail}` : ""}`);
 }
