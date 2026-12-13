@@ -194,7 +194,7 @@ eggs.phase = [
 			await sleep(2000);
 			player.chat("盖亚！");
 			await sleep(1000);
-			await player.changeCharacter(["至高盖亚"]);
+			await player.reinitCharacter(this.player, this.to);
 		},
 	},
 ];
@@ -644,8 +644,10 @@ eggs.init = function () {
 		game.addGlobalSkill("_wmEasterEggSkill");
 	}
 	if (!lib.skill._wmEasterEggPhase) {
+		const hasCharacter = (player, name) =>
+			((player.name1 ?? player.name) === name && !player.isUnseen?.(0)) || (player.name2 === name && !player.isUnseen?.(1));
 		const findPhaseAlly = (player, name) =>
-			game.players?.find(current => current !== player && current.isIn() && current.name === name && sameCamp(player, current)) ?? null;
+			game.players?.find(current => current !== player && current.isIn() && hasCharacter(current, name) && sameCamp(player, current)) ?? null;
 		lib.skill._wmEasterEggPhase = {
 			trigger: { global: "phaseUseBegin" },
 			forced: true,
@@ -656,13 +658,13 @@ eggs.init = function () {
 				if (!lib.config.extension_奥特之星_easterEgg_enabled) return false;
 				const phaseEggs = lib._wmEasterEggs?.phase;
 				if (!phaseEggs?.length) return false;
-				return phaseEggs.some(egg => egg.player === player.name && !!findPhaseAlly(player, egg.ally));
+				return phaseEggs.some(egg => hasCharacter(player, egg.player) && !!findPhaseAlly(player, egg.ally));
 			},
 			async content(event, trigger, player) {
 				const phaseEggs = lib._wmEasterEggs?.phase;
 				if (!phaseEggs?.length) return;
 				for (const egg of phaseEggs) {
-					if (egg.player !== player.name) continue;
+					if (!hasCharacter(player, egg.player)) continue;
 					const ally = findPhaseAlly(player, egg.ally);
 					if (!ally || typeof egg.run !== "function") continue;
 					await egg.run(player, ally);
