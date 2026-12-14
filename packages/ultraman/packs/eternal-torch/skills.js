@@ -2479,7 +2479,10 @@ export const skills = {
 		},
 		async wrestle(player, target, useCard, data, targetCost) {
 			const skill = lib.skill.leofeiti;
-			const matches = (current, name) => [current.name, current.name1, current.name2].includes(name);
+			const matches = (current, name) => {
+				const names = lib.characterReplace?.[name] || [name];
+				return [current.name, current.name1, current.name2].some(id => names.includes(id));
+			};
 			if (!lib.config.extension_奥特之星_easterEgg_enabled || !matches(player, "雷欧") || !matches(target, "梦比优斯") || !player.isIn() || !target.isIn()) return;
 			const leoMax = data.cost + skill.discardableCards(player).length;
 			const mebiusMax = targetCost + skill.discardableCards(target).length;
