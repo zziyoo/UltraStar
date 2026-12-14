@@ -154,6 +154,7 @@ export function precontent() {
 			lib.characterReplace["芙宁娜"] = ["芙宁娜", "芙宁娜芙卡洛斯"];
 			lib.characterReplace["盖亚"] = ["盖亚", "至高盖亚"];
 			lib.characterReplace["高斯"] = ["月神高斯", "日冕高斯", "宇宙日冕高斯", "日蚀高斯", "未来高斯"];
+			lib.characterReplace["梦比优斯"] = ["梦比优斯", "无限梦比优斯"];
 
 			lib.character["死龙"] = ["none", "shen", 34, ["slyanxi", "slyinbi", "slhuiyi"], ["ext:奥特之星/assets/image/死龙.jpg"]];
 			lib.character["死龙"].isHiddenBoss = true;
