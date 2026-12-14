@@ -789,7 +789,6 @@ export const skills = {
 			},
 		},
 	},
-
 	wxmbyschongji: {
 		enable: "phaseUse",
 		usable: 2,
