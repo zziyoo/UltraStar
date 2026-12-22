@@ -1,5 +1,11 @@
 import { lib, game, ui, get, ai, _status } from "../../../../../../noname.js";
 
+// 「陆游牌」清单：storage.gozkluyou_buff = [{ id: 牌的 cardid, since: 获得时的 game.phaseNumber }]。
+// 只存纯数据（联机同步 storage 时不带牌对象）；牌用 cardid 对应，而不依赖 gaintag——
+// 使用牌时牌已离开手牌，标记会被引擎清掉，useCard1 里查不到
+const buffList = player => player.storage.gozkluyou_buff ?? [];
+const inBuff = (player, card) => Boolean(card?.cardid) && buffList(player).some(item => item.id === card.cardid);
+
 export const skills = {
 	// 陆游：准备阶段「亮底牌记牌名」+ 结束阶段「观顶牌取同名牌并造成伤害」。
 	// 主技能只承载「已记录牌名」的标记显示，两段效果拆成 group 子技能（触发时机不同）
@@ -7,6 +13,12 @@ export const skills = {
 		// buff 不进 group：它只在获得牌后才按需挂上
 		group: ["gozkluyou_record", "gozkluyou_gain"],
 		marktext: "游",
+		// 失去陆游（换将、被断肠等）时，一并收掉 buff 与已记录的牌名
+		onremove(player) {
+			player.removeSkill("gozkluyou_buff");
+			delete player.storage.gozkluyou;
+			player.unmarkSkill("gozkluyou");
+		},
 		intro: {
 			name: "陆游",
 			content(storage) {
@@ -19,6 +31,7 @@ export const skills = {
 			record: {
 				trigger: { global: "phaseZhunbeiBegin" },
 				prompt2: "亮出牌堆底的两张牌并记录其中一张牌的牌名（均已记录则摸一张牌）",
+				check: () => true,
 				async content(event, trigger, player) {
 					const cards = get.bottomCards(2, true);
 					if (!cards.length) return;
@@ -48,6 +61,7 @@ export const skills = {
 			gain: {
 				trigger: { global: "phaseJieshuEnd" },
 				prompt2: "观看牌堆顶的X张牌（X为场上存活角色数，且至少为3），获得其中与已记录牌名相同的牌并对其他角色造成伤害",
+				check: () => true,
 				filter(event, player) {
 					return player.getStorage("gozkluyou").length > 0;
 				},
@@ -66,9 +80,10 @@ export const skills = {
 					game.playSkillBgm("guaishou");
 					await player.gain(gains, "gain2").set("gaintag", ["gozkluyou"]);
 					// 直到自己下个回合结束，这些牌无法被响应（见 gozkluyou_buff）
-					player.storage.gozkluyou_buff = [...(player.storage.gozkluyou_buff ?? []), ...gains];
-					player.storage.gozkluyou_since = game.phaseNumber;
+					// 每一批牌各自记录获得时间，到期互不影响（后一批不会把前一批的期限顺延）
+					player.storage.gozkluyou_buff = [...buffList(player), ...gains.map(card => ({ id: card.cardid, since: game.phaseNumber }))];
 					player.addSkill("gozkluyou_buff");
+					player.markSkill("gozkluyou_buff");
 					// 一次获得几张牌，就能造成几次一点伤害（每次可选不同目标）
 					for (let i = 0; i < gains.length; i++) {
 						if (!player.isIn() || !game.hasPlayer(current => current !== player)) break;
@@ -82,53 +97,68 @@ export const skills = {
 					}
 				},
 			},
-			// 获得的牌在「自己的下个回合结束」前无法被响应。
-			// 牌离开手牌时标记会被引擎清掉，且 useCard1 时牌已离开手牌，所以用牌对象清单记录，而不依赖 gaintag
+			// 获得的牌在「自己的下个回合结束」前无法被响应
 			buff: {
 				charlotte: true,
 				forced: true,
-				silent: true,
+				popup: false,
 				trigger: { player: ["useCard1", "loseAfter", "phaseEnd"] },
 				mark: true,
 				marktext: "裂",
 				intro: {
-					name: "陆游",
+					name: "陆游·裂",
 					content: "使用通过【陆游】获得的牌无法被响应，直到你下个回合结束",
+				},
+				// 技能被移除（到期、失去陆游）时，清掉剩余的清单与牌上的标记
+				onremove(player) {
+					const cards = player.getCards("hej", card => card.hasGaintag("gozkluyou"));
+					if (cards.length) player.removeGaintag("gozkluyou", cards);
+					delete player.storage.gozkluyou_buff;
 				},
 				mod: {
 					// 同名牌里优先打出无法被响应的陆游牌（做法同芙宁娜芙卡洛斯的颂诗牌）
 					aiOrder(player, card, num) {
 						if (num <= 0) return;
-						const list = player.storage.gozkluyou_buff ?? [];
-						if (list.includes(card) || card.cards?.some(cx => list.includes(cx))) return num + 1.5;
+						if (inBuff(player, card) || card.cards?.some(cx => inBuff(player, cx))) return num + 1.5;
 					},
 				},
 				filter(event, player, name) {
-					const list = player.storage.gozkluyou_buff ?? [];
 					if (name === "phaseEnd") {
-						return game.phaseNumber > (player.storage.gozkluyou_since ?? 0);
+						return buffList(player).some(item => item.since < game.phaseNumber);
 					}
-					if (name === "useCard1") {
-						return event.cards?.some(card => list.includes(card));
-					}
-					// 非使用方式离开手牌（弃置、被拿走等）的牌不再享受效果
-					return event.type !== "use" && event.cards?.some(card => list.includes(card));
+					if (!event.cards?.some(card => inBuff(player, card))) return false;
+					if (name === "useCard1") return true;
+					// 离手但不是「使用」的牌（弃置、被拿走、打出响应……）不再享受效果；
+					// 打出响应的 lose 也带 type: "use"，所以只能看有没有 useCard 父事件，由 useCard1 处理真正的使用
+					return !event.getParent("useCard");
 				},
 				async content(event, trigger, player) {
-					const list = player.storage.gozkluyou_buff ?? [];
+					const list = buffList(player);
 					if (event.triggername === "phaseEnd") {
-						player.removeGaintag("gozkluyou");
-						delete player.storage.gozkluyou_buff;
-						delete player.storage.gozkluyou_since;
-						player.removeSkill("gozkluyou_buff");
+						// 只收「获得时间早于当前回合」的批次：在自己回合里新获得的牌，要到下个回合结束才失效
+						const expired = list.filter(item => item.since < game.phaseNumber);
+						const rest = list.filter(item => !expired.includes(item));
+						const cards = player.getCards("hej", card => expired.some(item => item.id === card.cardid));
+						if (cards.length) player.removeGaintag("gozkluyou", cards);
+						if (!rest.length) {
+							player.removeSkill("gozkluyou_buff");
+							return;
+						}
+						player.storage.gozkluyou_buff = rest;
+						player.markSkill("gozkluyou_buff");
 						return;
 					}
 					if (event.triggername === "useCard1") {
 						trigger.directHit.addArray(game.players);
 						game.log(trigger.card, "不可被响应");
 					}
-					const gone = trigger.cards.filter(card => list.includes(card));
-					player.storage.gozkluyou_buff = list.filter(card => !gone.includes(card));
+					const rest = list.filter(item => !trigger.cards.some(card => card.cardid === item.id));
+					if (!rest.length) {
+						player.removeSkill("gozkluyou_buff");
+						return;
+					}
+					player.storage.gozkluyou_buff = rest;
+					player.markSkill("gozkluyou_buff");
 				},
 			},
 		},
