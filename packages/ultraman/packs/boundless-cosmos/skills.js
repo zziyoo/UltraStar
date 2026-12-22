@@ -75,6 +75,7 @@ export const skills = {
 	atzwbuxi: {
 		audio: ["ext:奥特之星/assets/audio/buxi1", "ext:奥特之星/assets/audio/buxi2"],
 		trigger: { global: ["changeHp"] },
+		usable: 4,
 		filter(event, player) {
 			if (!event.player || !event.player.isAlive()) return false;
 			if (event.name === "changeHp") {
@@ -84,12 +85,6 @@ export const skills = {
 		},
 		async cost(event, trigger, player) {
 			const target = trigger.player;
-			const stat = player.getStat("skill");
-			if (!stat.atzwbuxi) stat.atzwbuxi = 0;
-			if (stat.atzwbuxi >= 4) {
-				event.result = { bool: false };
-				return;
-			}
 			const x = target.getHp();
 			const choice1Valid = x > 0;
 			const isHpFull = target.getHp() >= target.maxHp;
@@ -107,8 +102,8 @@ export const skills = {
 				choices.push("弃牌回血");
 				choiceList.push(`令其弃置${get.cnNumber(discardNum)}张牌，然后回复1点体力`);
 			}
-			choices.push("cancel");
-			const remaining = 4 - stat.atzwbuxi;
+			choices.push("cancel2");
+			const remaining = Math.max(0, 4 - player.countSkill("atzwbuxi"));
 			const result = await player
 				.chooseControl(choices)
 				.set("prompt", `【不息】（剩余${get.cnNumber(remaining)}次）是否令${get.translation(target)}执行一项？`)
@@ -150,7 +145,7 @@ export const skills = {
 					}
 				})
 				.forResult();
-			if (result.control === "cancel") {
+			if (!result.control || !choices.includes(result.control) || result.control === "cancel2") {
 				event.result = { bool: false };
 				return;
 			}
@@ -166,9 +161,7 @@ export const skills = {
 		},
 		async content(event, trigger, player) {
 			const { control, target, x, discardNum } = event.cost_data;
-			const stat = player.getStat("skill");
-			if (!stat.atzwbuxi) stat.atzwbuxi = 0;
-			stat.atzwbuxi++;
+			if (!["摸牌", "取上取下", "弃牌回血"].includes(control)) return;
 			if (control === "摸牌") {
 				const num = target.getHp();
 				if (num > 0) {

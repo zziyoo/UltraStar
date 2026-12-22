@@ -1008,13 +1008,37 @@ await check("多敌人胜利：遐蝶阵容必须全部死亡，复活不能提�
 	await flush();
 	assertEqual(game.players.length, 4, "遐蝶阵容应实际建出 3 名敌人");
 	const [first, butterfly, third] = game.players.slice(1);
+	// 敌方死亡奖励（复用斗地主 dieAfter2 的 chooseDrawRecover(2)）：每死一人，其余存活敌人各一次
+	const rewards = [];
+	for (const enemy of [first, butterfly, third]) {
+		enemy.chooseDrawRecover = (...args) => {
+			rewards.push({ who: enemy, args });
+			return Promise.resolve();
+		};
+	}
+	game.me.chooseDrawRecover = () => {
+		rewards.push({ who: game.me, args: [] });
+		return Promise.resolve();
+	};
 	first.__alive = false;
+	await lib.element.player.dieAfter2.call(first);
+	assertEqual(rewards.length, 2, "死一个敌人，其余两个存活敌人各奖励一次");
+	assert(rewards.every(item => item.who !== first && item.who !== game.me), "死者与玩家都不拿奖励");
+	assert(rewards.every(item => item.args.length === 1 && item.args[0] === 2), "奖励是 chooseDrawRecover(2)");
+	rewards.length = 0;
+	await lib.element.player.dieAfter2.call(game.me);
+	assertEqual(rewards.length, 0, "玩家一方阵亡不触发敌方奖励");
 	lib.element.player.dieAfter.call(first);
 	assertEqual(log.filter(item => item.type === "over").length, 0, "死亡一个敌人不能胜利");
 	first.__alive = true;
 	lib.element.player.dieAfter.call(first);
 	assertEqual(log.filter(item => item.type === "over").length, 0, "复活敌人不能提前结算");
 	butterfly.__alive = false;
+	rewards.length = 0;
+	await lib.element.player.dieAfter2.call(butterfly);
+	// 前面用例把 first 复活过，所以此刻存活的是 first 与 third 两个
+	assertEqual(rewards.length, 2, "遐蝶倒下时 first、third 两个存活敌人各拿一次");
+	assert(rewards.every(item => item.who !== butterfly), "死者不拿奖励");
 	lib.element.player.dieAfter.call(butterfly);
 	assertEqual(log.filter(item => item.type === "over").length, 0, "仍有敌人存活时不能胜利");
 	first.__alive = false;
@@ -4405,6 +4429,31 @@ await check("收藏家的橱窗：锁图标只在该出现时出现，点一下�
 	assertEqual(saved.curioShopLocked, true, "奇物商店也锁上（两个能同时锁）");
 	assertEqual(nodesWithClass("wm-rogue-shop-lock").map(node => textOf(node)).join(","), "🔒,🔒", "两枚图标都变成锁上");
 	return "0 枚 → 1 枚（稀有）→ 2 枚（史诗）并各自落盘；🔒 立即置灰刷新并拒绝点击，解锁立即恢复";
+});
+
+await check("收藏家的橱窗：在商店页内买到后，锁图标当场出现（不用换界面重进）", async () => {
+	freshWorld();
+	putRun(0, {
+		mode: "endless",
+		currentBattle: null,
+		currency: { gold: 1000, exp: 0 },
+		shopOffers: [{ id: "rogue_extra", price: 10, sold: false }],
+		curioOffers: [{ id: "collector_showcase", price: 10, sold: false }],
+	});
+	session();
+	click("商店");
+	assertEqual(nodesWithClass("wm-rogue-shop-lock").length, 0, "买之前没有锁图标");
+	// 技能区的购买按钮在前，奇物区的在后：取最后一个
+	clickNode(nodesWithClass("wm-rogue-shop-buy").slice(-1)[0]);
+	await flush();
+	assert(lib.storage.rogueSlots[0].curios.includes("collector_showcase"), "橱窗已入袋");
+	assertEqual(nodesWithClass("wm-rogue-shop-lock").length, 1, "同一页内买到后立刻出现一枚锁（稀有档只锁技能商店）");
+	assertEqual(textOf(nodesWithClass("wm-rogue-shop-lock")[0]), "🔓", "新出现的锁是开锁");
+	clickNode(nodesWithClass("wm-rogue-shop-lock")[0]);
+	await flush();
+	assertEqual(lib.storage.rogueSlots[0].skillShopLocked, true, "新出现的锁可以直接点，状态落盘");
+	assertEqual(textOf(nodesWithClass("wm-rogue-shop-lock")[0]), "🔒", "图标原位变成锁上");
+	return "买到橱窗的当场出现 🔓，可直接切换";
 });
 
 await check("商店锁结算：技能锁保住候选（买过的那张留货显示已购买），奇物锁保住整批不再掷刷新", async () => {

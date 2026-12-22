@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { beforeEach, test } from "node:test";
-import { game, get, _status, resetState } from "./rogue-noname-stub.mjs";
+import { lib, game, get, _status, resetState } from "./rogue-noname-stub.mjs";
 
 const stub = new URL("./rogue-noname-stub.mjs", import.meta.url).href;
 const hook = registerHooks({
@@ -16,7 +16,7 @@ const { gamestart, dieCheck } = skills.xdanchao.subSkill;
 
 function makePlayer(name, name2) {
 	return {
-		name, name1: name, name2, identity: "fan", side: false,
+		name, name1: name, name2, identity: "fan", side: false, storage: {}, update() {},
 		node: { identity: { firstChild: {}, dataset: {} } },
 		isAlive: () => true, isDead: () => false,
 	};
@@ -24,6 +24,8 @@ function makePlayer(name, name2) {
 
 beforeEach(() => {
 	resetState();
+	lib.hooks = { checkDie: [] };
+	get.mode = () => "doudizhu";
 	game.phaseNumber = 0;
 	game.broadcastAll = (fn, ...args) => fn(...args);
 	game.log = game.addGlobalSkill = () => {};
@@ -143,4 +145,205 @@ test("只有风堇主将或副将能召唤小伊卡，各自去重且与死龙�
 	assert.equal(summons[0]._trueMe, first);
 	assert.equal(summons[1]._trueMe, second);
 	assert.equal(game.players.filter(p => p.name === "死龙").length, 1);
+});
+
+async function setupSummon(name, identity = "zhu") {
+	const owner = { ...makePlayer("郭嘉", name), identity, isIn: () => true, countMark: () => 34, removeMark() {}, $skill() {} };
+	const dragon = name === "遐蝶";
+	game.players.push(owner);
+	game.playSkillBgm = () => {};
+	game.addPlayerOL = async (_, character) => {
+		const classes = new Set();
+		const summon = {
+			...makePlayer(character), parentNode: {}, hp: 3, maxHp: 3,
+			classList: { add: k => classes.add(k), remove: k => classes.delete(k), contains: k => classes.has(k) },
+			isIn: () => !classes.has("out"), addSkill() {}, async addSkills() {},
+			getHp(raw) { return raw ? this.hp : Math.max(0, this.hp); },
+			async recover(args) {
+				// 本体 ContentCompilerBase 会跳过未指定 includeOut 的离场角色事件。
+				if (!this.isIn()) return;
+				this.hp += Math.min(this.maxHp - this.hp, args.num ?? args);
+			},
+			async gainMaxHp(n) { this.maxHp += n; },
+			update() { this.display = [this.hp, this.maxHp]; },
+		};
+		game.players.push(summon);
+		return summon;
+	};
+	await (dragon ? gamestart : skills.fjqiqing.subSkill.summon).content({}, {}, owner);
+	const summon = game.players.at(-1);
+	const wake = () => (dragon ? skills.xdanchao.subSkill.phaseEnd : skills.fjqiqing.subSkill.return).content({}, {}, owner);
+	return { owner, summon, wake, key: dragon ? "sl_resting" : "xyka_resting" };
+}
+
+for (const name of ["遐蝶", "风堇"]) {
+	test(name + "的召唤物从负体力退出休整，按当时上限回满并刷新", async () => {
+		const { summon, key, wake } = await setupSummon(name);
+		assert.equal(summon.maxHp, name === "遐蝶" ? 34 : 3);
+		summon.maxHp++;
+		summon.hp = -3;
+		await wake();
+		assert.equal(summon.hp, name === "遐蝶" ? 35 : 4);
+		assert.deepEqual(summon.display, [summon.hp, summon.maxHp]);
+		assert.equal(summon.storage[key], false);
+		assert.ok(summon.isIn());
+	});
+
+	for (const resting of [true, false]) {
+		test(name + "地主，召唤物" + (resting ? "休整" : "在场") + "时，最后一名农民阵亡即结算", async () => {
+			const { owner, summon, wake } = await setupSummon(name);
+			if (!resting) await wake();
+			game.zhu = owner;
+			game.me = resting ? owner : summon;
+			const farmer = makePlayer("曹操"), dead = { ...makePlayer("郭嘉"), isDead: () => true };
+			const results = [];
+			game.over = result => { results.push(result); _status.over = true; };
+			// 本体先按 game.players.length 检查，再调 checkDie，之后才进入技能及农民死亡奖惩。
+			function check(flags = {}) {
+				if (game.players.length === 1) game.over(true);
+				for (const hook of lib.hooks.checkDie) hook({ player: dead, ...flags }, dead);
+			}
+			game.players.push(farmer);
+			check();
+			assert.deepEqual(results, []);
+			game.players.pop();
+			check({ reserveOut: true });
+			check({ noDieAfter: true });
+			assert.deepEqual(results, []);
+			check();
+			assert.deepEqual(results, [true]);
+			check();
+			assert.deepEqual(results, [true]);
+		});
+	}
+}
+
+test("死龙的本体 restEnd 也按实际负体力计算回复量", async () => {
+	const { summon } = await setupSummon("遐蝶");
+	summon.hp = -7;
+	await skills.slhuiyi.subSkill.return.content({}, {}, summon);
+	assert.equal(summon.hp, 34);
+});
+
+test("两类召唤物共存只检查一次，控制小伊卡的农民视角不会判反", async () => {
+	const { owner } = await setupSummon("遐蝶");
+	const { owner: farmer, summon, wake } = await setupSummon("风堇", "fan");
+	await wake();
+	game.zhu = owner;
+	game.me = summon;
+	game.players.splice(game.players.indexOf(farmer), 1);
+	farmer.isDead = () => true;
+	const results = [];
+	game.over = result => results.push(result);
+	for (const hook of lib.hooks.checkDie) hook({ player: farmer }, farmer);
+	assert.deepEqual(results, [false]);
+});
+
+test("地主死亡时控制死龙的农民获胜；非斗地主、无召唤物均不介入", async () => {
+	const { summon, wake } = await setupSummon("遐蝶", "fan");
+	await wake();
+	game.me = summon;
+	game.zhu = { ...makePlayer("地主"), isDead: () => true };
+	const results = [];
+	game.over = result => results.push(result);
+	const check = () => lib.hooks.checkDie.forEach(fn => fn({ player: game.zhu }, game.zhu));
+	get.mode = () => "identity";
+	check();
+	assert.deepEqual(results, []);
+	get.mode = () => "doudizhu";
+	check();
+	assert.deepEqual(results, [true]);
+	game.players.splice(game.players.indexOf(summon), 1);
+	check();
+	assert.deepEqual(results, [true]);
+});
+
+test("焰息 AI 的使用者收益不能让队友、友方召唤物也被多选", async () => {
+	const { owner, summon: dragon, wake } = await setupSummon("遐蝶", "fan");
+	const { owner: ally, summon: ika, wake: wakeIka } = await setupSummon("风堇", "fan");
+	await wake();
+	await wakeIka();
+	const enemy = { ...makePlayer("董卓"), identity: "zhu", isIn: () => true };
+	game.players.push(enemy);
+	get.attitude = (from, to) => from.identity === to.identity ? 10 : -10;
+	const { result } = skills.slyanxi.ai;
+	const score = target => (result.player?.(dragon, target) ?? 0) * get.attitude(dragon, dragon)
+		+ result.target(dragon, target) * get.attitude(dragon, target);
+	assert.deepEqual([ally, ika, enemy].filter(target => score(target) > 0), [enemy]);
+	get.player = () => dragon;
+	get.damageEffect = () => 5;
+	get.attitude = () => -10;
+	assert.deepEqual([ally, ika, enemy].filter(target => skills.slyanxi.ai2(target) > 0), [enemy]);
+	assert.ok(!skills.slyanxi.filterTarget(null, dragon, owner));
+	assert.ok(skills.slyanxi.filterTarget(null, dragon, ally), "保留玩家手选能力");
+});
+
+test("破霭 AI 不因伤害收益误选同阵营角色", async () => {
+	const { owner, summon: ika, wake } = await setupSummon("风堇", "fan");
+	await wake();
+	ika.storage.fjfuxiao_yuguotianqing = [{ owner: owner.playerid, turns: 2 }];
+	ika.isUnderControl = () => false;
+	ika.hasSkill = () => true;
+	const ally = { ...makePlayer("队友"), isIn: () => true };
+	const enemy = { ...makePlayer("地主"), identity: "zhu", isIn: () => true };
+	get.player = () => ika;
+	get.attitude = (from, to) => from.identity === to.identity ? 10 : -10;
+	get.damageEffect = () => 5;
+	game.countPlayer = () => 3;
+	game.hasPlayer = () => true;
+	const skill = skills.fjfuxiao.subSkill.yuguotianqing;
+	lib.skill.fjfuxiao_yuguotianqing = skill;
+	lib.skill.xykapoai = skills.xykapoai;
+	let selected;
+	ika.chooseTarget = ({ ai }) => {
+		selected = [ally, enemy].filter(target => ai(target) > 0);
+		return { forResult: async () => ({ bool: false }) };
+	};
+	await skill.content({ triggername: "useSkillAfter" }, { player: owner, skill: "test", sourceSkill: "test", type: "player" }, ika);
+	assert.deepEqual(selected, [enemy]);
+});
+
+for (const name of ["遐蝶", "风堇"]) {
+	test(name + "死亡后交还控制权、通过本体移除召唤物，另一名农民仍存活时不结束", async () => {
+		const { owner, summon, wake } = await setupSummon(name, "fan");
+		await wake();
+		game.me = summon;
+		game.zhu = { ...makePlayer("地主"), identity: "zhu" };
+		game.players.push(game.zhu, makePlayer("另一名农民"));
+		game.players.splice(game.players.indexOf(owner), 1);
+		owner.isDead = () => true;
+		owner.isAlive = () => false;
+		const calls = [];
+		game.swapPlayerAuto = target => { calls.push(target); game.me = target; };
+		game.removePlayerOL = async target => {
+			calls.push(target);
+			game.players.splice(game.players.indexOf(target), 1);
+		};
+		game.over = () => assert.fail("场上还有一名农民");
+		const skill = name === "遐蝶" ? skills.slhuiyi.subSkill.xiadieDie : skills.xykaqiyu.subSkill.owner;
+		summon.removeSkills = async () => {};
+		summon.remove = () => {};
+		await skill.content({}, { player: owner }, summon);
+		assert.deepEqual(calls, [owner, summon]);
+	});
+}
+
+test("死龙因焰息透支进入休整后交还控制权，重新召唤不带残血", async () => {
+	const { owner, summon, key, wake } = await setupSummon("遐蝶", "fan");
+	await wake();
+	game.me = summon;
+	game.swapPlayerAuto = target => { game.me = target; };
+	summon.logSkill = () => {};
+	summon.getCards = () => [];
+	summon.getStorage = (k, d) => summon.storage[k] ?? d;
+	summon.setStorage = (k, v) => { summon.storage[k] = v; };
+	let cancelled = false;
+	summon.hp = -4;
+	await skills.slhuiyi.content({ triggername: "dieBefore" }, { cancel() { cancelled = true; } }, summon);
+	assert.ok(cancelled && summon.storage[key] && !summon.isIn());
+	assert.equal(game.me, owner);
+	assert.equal(skills.slyanxi.filter({}, summon), false);
+	await wake();
+	assert.equal(summon.hp, 34);
+	assert.ok(skills.slyanxi.filter({}, summon));
 });

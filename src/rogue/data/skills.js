@@ -155,6 +155,10 @@ export const helpers = {
 	},
 	rogue_stat: {
 		charlotte: true,
+		// 静默：本体 arrangeTrigger 在同一时机有多个同优先级技能时会弹「选择下一个触发的技能」让玩家排序，
+		// 但只要其中有 silent 技能就直接先跑它、不弹窗（content.ts arrangeTrigger）。
+		// 属性强化与奇物都只是在 damageBegin1 上各自 +N，加法互不依赖先后，没必要让玩家选
+		silent: true,
 		// 一个技能可以同时挂多个时机与 mod
 		trigger: { player: "phaseDrawBegin2", source: "damageBegin1" },
 		mod: {
@@ -211,6 +215,8 @@ export const helpers = {
 	// 结算类效果（幸运石的经验加成、诅咒金币的金币加成）不走这里，由 reward.js 胜利结算时用 curioManager.getBonus 现查。
 	rogue_curio: {
 		charlotte: true,
+		// 同 rogue_stat：与属性强化同时机触发时不弹排序选择（两者加伤互相独立，顺序不影响结果）
+		silent: true,
 		trigger: {
 			// phaseEnd 是「这个玩家的整个回合走完」的时机（本体在 phaseList 跑完后 trigger 一次），
 			// roundEnd 才是全场一轮结束——剩饭的史诗档换的就是这两者。

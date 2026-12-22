@@ -6,7 +6,7 @@
 //   3. 把 runtime（运行状态）与 flow/*（战斗 / 商店 / 事件 / 结算）接到一起。
 // 往里加业务之前先想清楚该进哪个 flow 模块——这个文件不该再长。
 
-import { lib, game, ui } from "../../../../noname.js";
+import { lib, game, ui, _status } from "../../../../noname.js";
 
 import {
 	CHALLENGE_STAGE_LEVELS,
@@ -18,7 +18,7 @@ import {
 } from "./config.js";
 import { cloneRun, createRun, mergeCollections, setSlot } from "./state.js";
 import { CHALLENGE_STAGE_STATE, ensureChallengeStages } from "./enemy.js";
-import { checkResult, getRoster, rawAttitude } from "./battle.js";
+import { checkResult, getRoster, rawAttitude, sideOf, SIDE_ENEMY } from "./battle.js";
 import { createRogueVolumeConfig, installRogueVolumeMenus, playLobbyBgm } from "./bgm.js";
 import { helpers as rogueHelpers, helperTranslate as rogueHelperTranslate } from "./data/skills.js";
 import {
@@ -265,6 +265,22 @@ export function createModeConfig() {
 			player: {
 				dieAfter() {
 					game.checkResult();
+				},
+				/**
+				 * 敌方每死一人，其余存活的敌人各执行一次「摸两张牌或回复 1 点体力」。
+				 * 直接复用斗地主「农民阵亡后队友强化」（mode/doudizhu.js 的 dieAfter2，mobile 版）
+				 * 用的本体 chooseDrawRecover(2)：摸 2 张或回复 1 点（没受伤时只能摸牌），选项与 AI 判断都是本体现成的。
+				 * 本体 die 流程在 dieAfter 之前固定调用 dieAfter2，this 就是刚死的角色。
+				 * 玩家一方阵亡不触发（玩家一死战斗就结束了）；战斗已分出胜负时也不再发奖励。
+				 */
+				async dieAfter2() {
+					if (_status.over || sideOf(this) !== SIDE_ENEMY) {
+						return;
+					}
+					const allies = game.players.filter(current => current && current !== this && current.isAlive() && sideOf(current) === SIDE_ENEMY);
+					for (const ally of allies) {
+						await ally.chooseDrawRecover(2);
+					}
 				},
 			},
 		},

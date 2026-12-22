@@ -972,10 +972,7 @@ export const skills = {
 			if (event.type === "dying") {
 				return player === event.dying;
 			}
-			if (_status.currentPhase === player && event.name === "chooseToUse") {
-				if (event.respondTo) return false;
-				return true;
-			}
+			if (event.type === "phase") return true;
 			return false;
 		},
 		async content(event, trigger, player) {

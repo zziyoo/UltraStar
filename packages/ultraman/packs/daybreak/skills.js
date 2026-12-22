@@ -792,6 +792,7 @@ export const skills = {
 	wxmbyschongji: {
 		enable: "phaseUse",
 		usable: 2,
+		group: "wxmbyschongji_count",
 		filter(event, player) {
 			return player.hasUseTarget({ name: "sha", isCard: true, storage: { wxmbyschongji: true } }, false, false);
 		},
@@ -810,8 +811,27 @@ export const skills = {
 			}
 			if (!paid) await player.loseHp();
 			if (!player.isIn() || !player.hasUseTarget(card, false, false)) return;
-			await player.chooseUseTarget({ card, forced: true, addCount: false, nodistance: true })
+			await player.chooseUseTarget(card, true, false, "nodistance")
+				.set("addCount", false)
 				.set("oncard", () => game.playSkillBgm("mbys"));
+		},
+		subSkill: {
+			count: {
+				trigger: { player: "useCard1" },
+				forced: true,
+				silent: true,
+				firstDo: true,
+				charlotte: true,
+				filter(event) {
+					return event.addCount !== false && event.card.name === "sha" && !!event.card.storage?.wxmbyschongji;
+				},
+				async content(event, trigger, player) {
+					if (trigger.addCount === false) return;
+					trigger.addCount = false;
+					const stat = player.getStat().card;
+					if (stat[trigger.card.name] > 0) stat[trigger.card.name]--;
+				},
+			},
 		},
 		mod: {
 			cardUsable(card) {

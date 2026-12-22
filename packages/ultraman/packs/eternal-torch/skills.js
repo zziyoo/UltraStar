@@ -1074,6 +1074,18 @@ export const skills = {
 	atmguanglun: {
 		audio: ["ext:奥特之星/assets/audio/guanglun"],
 		group: ["atmguanglun_viewas", "atmguanglun_reset"],
+		fireTargetValue(player, target) {
+			// 仅用于估值：不让普通火攻的低手牌用牌惩罚盖过光轮；不改真正使用的牌。
+			const card = { name: "huogong", storage: { atmguanglun_ai: true } };
+			const effect = get.effect(target, card, player, player);
+			const damage = get.damageEffect(target, player, player, "fire");
+			if (effect < 0 || damage < 0) return Math.min(effect, damage);
+			const reward = !player.getStorage("atmguanglun_triggered_names", []).includes("huogong")
+				&& (player.isDamaged() || !player.hasSkillTag("nogain"));
+			// 即使不弃牌也可领奖。已领过时，中性亮牌只作为对敌方的末选。
+			const reveal = get.attitude(player, target) < 0 ? 0.01 : 0;
+			return effect + (reward ? 1 : 0) + reveal;
+		},
 		trigger: { player: "useCardEffectEnd" },
 		direct: true,
 		filter(event, player) {
@@ -1153,7 +1165,10 @@ export const skills = {
 						return ui.create.dialog("光轮：选择一张牌视为使用", [list, "vcard"]);
 					},
 					check(button) {
-						return get.player().getUseValue({ name: button.link[2] });
+						const player = get.player(), name = button.link[2];
+						if (name !== "huogong") return player.getUseValue({ name });
+						const targets = game.filterPlayer(target => player.canUse({ name }, target, undefined, true));
+						return Math.max(0, ...targets.map(target => lib.skill.atmguanglun.fireTargetValue(player, target)));
 					},
 					backup(links, player) {
 						const name = links[0][2];
@@ -1162,6 +1177,7 @@ export const skills = {
 							filterCard: () => false,
 							selectCard: -1,
 							viewAs: { name: name },
+							ai2: name === "huogong" ? target => lib.skill.atmguanglun.fireTargetValue(get.player(), target) : undefined,
 							async onuse(result, player) {
 								const usedNames = player.getStorage("atmguanglun_used", []);
 								if (!usedNames.includes(name)) {
@@ -1195,6 +1211,20 @@ export const skills = {
 			},
 		},
 		ai: {
+			effect: {
+				player(card, player, target, result, linking) {
+					if (card.name !== "huogong" || !card.storage?.atmguanglun_ai) return;
+					// 普通火攻将仅有的一张手牌视为用牌成本；光轮却能留它支付同花色弃牌。
+					if (!linking && target && !target.hasSkill("huogong2") && player.countCards("h") === 1) {
+						const [material] = player.getCards("h");
+						if (lib.filter.cardDiscardable(material, player, "huogong") && (!target.isAllCardsKnown(player)
+							|| target.hasCards("h", shown => get.suit(shown) === get.suit(material)))) {
+							return [0, 0, 1, -0.25];
+						}
+					}
+					return [0, 0];
+				},
+			},
 			order: 10,
 			result: {
 				player(player) {
@@ -2373,9 +2403,9 @@ export const skills = {
 		forced: true,
 		group: ["leofenzhan_draw", "leofenzhan_end"],
 		mod: {
-			cardUsable(card, player) {
-				if (get.name(card) === "sha" && player.getDamagedHp() > 0) {
-					return 1 + player.getDamagedHp();
+			cardUsable(card, player, num) {
+				if (get.name(card) === "sha" && typeof num === "number") {
+					return num + player.getDamagedHp();
 				}
 			},
 		},
@@ -2479,7 +2509,10 @@ export const skills = {
 		},
 		async wrestle(player, target, useCard, data, targetCost) {
 			const skill = lib.skill.leofeiti;
-			const matches = (current, name) => [current.name, current.name1, current.name2].includes(name);
+			const matches = (current, name) => {
+				const names = lib.characterReplace?.[name] || [name];
+				return [current.name, current.name1, current.name2].some(id => names.includes(id));
+			};
 			if (!lib.config.extension_奥特之星_easterEgg_enabled || !matches(player, "雷欧") || !matches(target, "梦比优斯") || !player.isIn() || !target.isIn()) return;
 			const leoMax = data.cost + skill.discardableCards(player).length;
 			const mebiusMax = targetCost + skill.discardableCards(target).length;
