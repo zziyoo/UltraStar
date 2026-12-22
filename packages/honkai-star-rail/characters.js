@@ -15,7 +15,7 @@ export const characters = {
 		group: "shen",
 		hp: 4,
 		skills: ["dlhchizhuo"],
-		names: "null|大丽花",
+		names: "null|康士坦斯",
 		img: "extension/奥特之星/assets/image/大丽花.jpg",
 		dieAudios: ["ext:奥特之星/assets/audio/dieaudio/大丽花.mp3"],
 	},
