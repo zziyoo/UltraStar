@@ -30,7 +30,7 @@ export const skills = {
 				async content(event, trigger, player) {
 					const cards = get.bottomCards(2, true);
 					if (!cards.length) return;
-					await player.showCards(cards, `${get.translation(player)}发动了【陆游】，亮出牌堆底的两张牌`);
+					await player.showCards(cards, `${get.translation(player)}发动了【陆游】，亮出牌堆底的两张牌`, true);
 					const recorded = player.getStorage("gozkluyou");
 					const options = [];
 					for (const card of cards) {
@@ -66,8 +66,17 @@ export const skills = {
 					await player.viewCards(`陆游：观看牌堆顶的${num}张牌`, cards);
 					const gains = [];
 					for (const name of player.getStorage("gozkluyou").slice()) {
-						const card = cards.find(c => c.name === name);
-						if (card) gains.push(card);
+						const matches = cards.filter(c => c.name === name);
+						if (!matches.length) continue;
+						if (matches.length === 1) {
+							gains.push(matches[0]);
+							continue;
+						}
+						const result = await player
+							.chooseButton([`陆游：选择获得一张【${get.translation(name)}】`, matches], true)
+							.set("ai", button => get.value(button.link))
+							.forResult();
+						gains.push(result?.links?.[0] ?? matches[0]);
 					}
 					if (!gains.length) return;
 					player.unmarkAuto("gozkluyou", gains.map(card => card.name));
@@ -75,7 +84,6 @@ export const skills = {
 					await player.gain(gains, "gain2").set("gaintag", ["gozkluyou"]);
 					player.storage.gozkluyou_buff = [...lib.skill.gozkluyou.getBuffList(player), ...gains.map(card => ({ id: card.cardid, since: game.phaseNumber }))];
 					player.addSkill("gozkluyou_buff");
-					player.markSkill("gozkluyou_buff");
 					for (let i = 0; i < gains.length; i++) {
 						if (!player.isIn() || !game.hasPlayer(current => current !== player)) break;
 						const result = await player
@@ -93,12 +101,6 @@ export const skills = {
 				forced: true,
 				popup: false,
 				trigger: { player: ["useCard1", "respond", "loseAfter", "phaseEnd"] },
-				mark: true,
-				marktext: "裂",
-				intro: {
-					name: "陆游·裂",
-					content: "使用通过【陆游】获得的牌无法被响应，直到你下个回合结束",
-				},
 				onremove(player) {
 					const cards = player.getCards("hej", card => card.hasGaintag("gozkluyou"));
 					if (cards.length) player.removeGaintag("gozkluyou", cards);
@@ -130,7 +132,6 @@ export const skills = {
 							return;
 						}
 						player.storage.gozkluyou_buff = rest;
-						player.markSkill("gozkluyou_buff");
 						return;
 					}
 					if (event.triggername === "useCard1") {
@@ -143,7 +144,6 @@ export const skills = {
 						return;
 					}
 					player.storage.gozkluyou_buff = rest;
-					player.markSkill("gozkluyou_buff");
 				},
 			},
 		},

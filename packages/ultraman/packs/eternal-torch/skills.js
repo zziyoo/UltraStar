@@ -1075,14 +1075,12 @@ export const skills = {
 		audio: ["ext:奥特之星/assets/audio/guanglun"],
 		group: ["atmguanglun_viewas", "atmguanglun_reset"],
 		fireTargetValue(player, target) {
-			// 仅用于估值：不让普通火攻的低手牌用牌惩罚盖过光轮；不改真正使用的牌。
 			const card = { name: "huogong", storage: { atmguanglun_ai: true } };
 			const effect = get.effect(target, card, player, player);
 			const damage = get.damageEffect(target, player, player, "fire");
 			if (effect < 0 || damage < 0) return Math.min(effect, damage);
 			const reward = !player.getStorage("atmguanglun_triggered_names", []).includes("huogong")
 				&& (player.isDamaged() || !player.hasSkillTag("nogain"));
-			// 即使不弃牌也可领奖。已领过时，中性亮牌只作为对敌方的末选。
 			const reveal = get.attitude(player, target) < 0 ? 0.01 : 0;
 			return effect + (reward ? 1 : 0) + reveal;
 		},
@@ -1214,7 +1212,6 @@ export const skills = {
 			effect: {
 				player(card, player, target, result, linking) {
 					if (card.name !== "huogong" || !card.storage?.atmguanglun_ai) return;
-					// 普通火攻将仅有的一张手牌视为用牌成本；光轮却能留它支付同花色弃牌。
 					if (!linking && target && !target.hasSkill("huogong2") && player.countCards("h") === 1) {
 						const [material] = player.getCards("h");
 						if (lib.filter.cardDiscardable(material, player, "huogong") && (!target.isAllCardsKnown(player)

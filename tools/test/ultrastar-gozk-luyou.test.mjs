@@ -141,8 +141,18 @@ test("结束阶段：同名牌被获得、移除记录、造成与获得张数�
 	assert.deepEqual(log.bgm, ["guaishou"]);
 	assert.deepEqual(me.storage.gozkluyou_buff, gains.map(c => ({ id: c.cardid, since: 5 })), "按批次记录获得时间，只存纯数据");
 	assert.deepEqual(log.added, ["gozkluyou_buff"]);
-	assert.ok(log.marked.includes("gozkluyou_buff"), "写 storage 后刷新标记");
+	assert.ok(!log.marked.includes("gozkluyou_buff"), "不再创建裂标记");
 	assert.deepEqual(log.gainTags, ["gozkluyou"]);
+});
+
+test("结束阶段：同名牌有多张时由玩家选择获得哪一张", async () => {
+	const { skills, me, log } = setup({ top: [card("sha"), card("sha"), card("tao")] });
+	me.markAuto("gozkluyou", ["sha"]);
+	await skills.gozkluyou.subSkill.gain.content({}, {}, me);
+	assert.ok(log.choice, "同名牌多张时应弹出选择");
+	assert.equal(log.gains.length, 1, "每个记录名仍只获得一张");
+	assert.equal(log.gains[0].name, "sha");
+	assert.deepEqual(me.getStorage("gozkluyou"), [], "命中后移除该牌名");
 });
 
 test("结束阶段：没有命中时不获得牌也不造成伤害", async () => {
@@ -176,7 +186,7 @@ test("不可响应：只作用于清单里的牌，使用后移出清单并让�
 	await buff.content({ triggername: "useCard1" }, { cards: [got], card: got, directHit }, me);
 	assert.equal(directHit.length, game.players.length);
 	assert.deepEqual(me.storage.gozkluyou_buff, [{ id: other.cardid + 100, since: 5 }], "用掉的牌移出清单，剩余的保留");
-	assert.ok(log.marked.includes("gozkluyou_buff"), "清单变化后刷新标记");
+	assert.ok(!log.marked.includes("gozkluyou_buff"), "不再创建裂标记");
 });
 
 test("不可响应：打出响应由 respond 清出清单（真实事件链里它的祖先含对方那张牌的 useCard）", async () => {
