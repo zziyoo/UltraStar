@@ -18,10 +18,11 @@ function load(file, names, ...injected) {
 	return new Function("lib", "game", "ui", "get", "ai", "_status", `${source}\nreturn {${names.join(",")}};`);
 }
 
-const card = (name, type = "basic") => ({ name, type });
+let nextId = 1;
+const card = (name, type = "basic") => ({ name, type, cardid: nextId++, hasGaintag: () => false });
 
 function setup({ top = [], bottom = [], pile = [], players = 4 } = {}) {
-	const log = { draws: 0, bgm: [], damages: [], gains: [], gainTags: [], views: 0, shown: 0 };
+	const log = { draws: 0, bgm: [], damages: [], gains: [], gainTags: [], views: 0, shown: 0, added: [], marked: [], unmarked: [], removedTags: [] };
 	const lib = { skill: {}, filter: { notMe: () => true } };
 	const get = {
 		bottomCards: () => bottom,
@@ -65,11 +66,13 @@ function setup({ top = [], bottom = [], pile = [], players = 4 } = {}) {
 			return this.hand.filter(filter);
 		},
 		line() {},
-		addSkill() {},
+		addSkill: name => log.added.push(name),
 		removeSkill(name) {
 			log.removed = name;
 		},
-		removeGaintag() {},
+		markSkill: name => log.marked.push(name),
+		unmarkSkill: name => log.unmarked.push(name),
+		removeGaintag: (tag, cards) => log.removedTags.push([tag, cards.map(c => c.cardid)]),
 		gain(cards) {
 			log.gains.push(...cards);
 			const next = Promise.resolve();
@@ -131,12 +134,14 @@ test("结束阶段：同名牌被获得、移除记录、造成与获得张数�
 	const { skills, me, log } = setup({ top: [card("sha"), card("tao"), card("shan")] });
 	me.markAuto("gozkluyou", ["sha", "shan", "jiu"]);
 	await skills.gozkluyou.subSkill.gain.content({}, {}, me);
-	assert.deepEqual(log.gains.map(c => c.name), ["sha", "shan"]);
+	const gains = log.gains;
+	assert.deepEqual(gains.map(c => c.name), ["sha", "shan"]);
 	assert.deepEqual(me.getStorage("gozkluyou"), ["jiu"], "只移除命中的记录");
 	assert.equal(log.damages.length, 2, "获得两张就造成两次伤害");
 	assert.deepEqual(log.bgm, ["guaishou"]);
-	assert.equal(me.storage.gozkluyou_buff.length, 2);
-	assert.equal(me.storage.gozkluyou_got, undefined, "不再记录历史获得次数");
+	assert.deepEqual(me.storage.gozkluyou_buff, gains.map(c => ({ id: c.cardid, since: 5 })), "按批次记录获得时间，只存纯数据");
+	assert.deepEqual(log.added, ["gozkluyou_buff"]);
+	assert.ok(log.marked.includes("gozkluyou_buff"), "写 storage 后刷新标记");
 	assert.deepEqual(log.gainTags, ["gozkluyou"]);
 });
 
@@ -156,31 +161,79 @@ test("结束阶段：filter 只在存在记录时才能发动", () => {
 	assert.equal(skills.gozkluyou.subSkill.gain.filter({}, me), true);
 });
 
-test("不可响应：只作用于获得的牌；用完/离手的牌移出清单；到下个回合结束才失效", async () => {
+const evt = (cards, parentNames = [], extra = {}) => ({ cards, getParent: name => (parentNames.includes(name) ? {} : null), ...extra });
+
+test("不可响应：只作用于清单里的牌，使用后移出清单并让所有角色无法响应", async () => {
 	const { skills, me, game, log } = setup();
 	const got = card("sha"), other = card("sha");
-	me.storage.gozkluyou_buff = [got];
-	me.storage.gozkluyou_since = 5;
+	me.storage.gozkluyou_buff = [{ id: got.cardid, since: 5 }, { id: other.cardid + 100, since: 5 }];
 	const buff = skills.gozkluyou.subSkill.buff;
-	// 本体给 Array 原型扩展了 addArray，这里按同样语义补一个
+	assert.equal(buff.filter(evt([got]), me, "useCard1"), true);
+	assert.equal(buff.filter(evt([other]), me, "useCard1"), false, "非陆游牌不受影响");
 	const directHit = [];
+	// 本体给 Array 原型扩展了 addArray，这里按同样语义补一个
 	directHit.addArray = list => list.forEach(item => !directHit.includes(item) && directHit.push(item));
-	assert.equal(buff.filter({ cards: [got] }, me, "useCard1"), true);
-	assert.equal(buff.filter({ cards: [other] }, me, "useCard1"), false, "非获得的牌不受影响");
 	await buff.content({ triggername: "useCard1" }, { cards: [got], card: got, directHit }, me);
-	assert.equal(directHit.length, game.players.length, "所有角色都无法响应");
-	assert.deepEqual(me.storage.gozkluyou_buff, [], "用掉的牌移出清单");
-	// 非使用方式离手
-	me.storage.gozkluyou_buff = [got];
-	assert.equal(buff.filter({ cards: [got], type: "discard" }, me, "loseAfter"), true);
-	assert.equal(buff.filter({ cards: [got], type: "use" }, me, "loseAfter"), false, "使用造成的离手由 useCard1 处理");
-	// 有效期：同一回合的 phaseEnd 不失效，之后自己的回合结束才失效
-	assert.equal(buff.filter({}, me, "phaseEnd"), false, "获得当回合的回合结束不算「下个回合结束」");
-	game.phaseNumber = 9;
-	assert.equal(buff.filter({}, me, "phaseEnd"), true);
+	assert.equal(directHit.length, game.players.length);
+	assert.deepEqual(me.storage.gozkluyou_buff, [{ id: other.cardid + 100, since: 5 }], "用掉的牌移出清单，剩余的保留");
+	assert.ok(log.marked.includes("gozkluyou_buff"), "清单变化后刷新标记");
+});
+
+test("不可响应：打出响应（lose 带 type use 但无 useCard 父事件）也要清出清单", async () => {
+	const { skills, me, log } = setup();
+	const got = card("shan");
+	me.storage.gozkluyou_buff = [{ id: got.cardid, since: 5 }];
+	const buff = skills.gozkluyou.subSkill.buff;
+	assert.equal(buff.filter(evt([got], [], { type: "use" }), me, "loseAfter"), true, "响应打出走的是 respond，不会有 useCard1");
+	assert.equal(buff.filter(evt([got], ["useCard"], { type: "use" }), me, "loseAfter"), false, "真正的使用交给 useCard1");
+	assert.equal(buff.filter(evt([got], [], { type: "discard" }), me, "loseAfter"), true, "被弃置同样清出");
+	await buff.content({ triggername: "loseAfter" }, evt([got]), me);
+	assert.equal(log.removed, "gozkluyou_buff", "清单空了就移除 buff 技能");
+});
+
+test("不可响应：按批次到期，后获得的一批不会顺延先获得的一批", async () => {
+	const { skills, me, game, log } = setup();
+	const first = card("sha"), second = card("sha");
+	// 第一批在别人回合（编号 8）获得，第二批在自己回合（编号 10）的结束阶段获得
+	me.storage.gozkluyou_buff = [{ id: first.cardid, since: 8 }, { id: second.cardid, since: 10 }];
+	me.hand = [{ ...first }, { ...second }];
+	const buff = skills.gozkluyou.subSkill.buff;
+	game.phaseNumber = 10;
+	assert.equal(buff.filter({}, me, "phaseEnd"), true, "第二批在当回合获得不算到期，但第一批已经到期");
 	await buff.content({ triggername: "phaseEnd" }, {}, me);
+	assert.deepEqual(me.storage.gozkluyou_buff, [{ id: second.cardid, since: 10 }], "只收第一批");
+	assert.deepEqual(log.removedTags, [["gozkluyou", [first.cardid]]], "只清第一批牌上的标记");
+	assert.equal(log.removed, undefined, "还有未到期的批次，技能保留");
+	game.phaseNumber = 10;
+	assert.equal(buff.filter({}, me, "phaseEnd"), false, "只剩当回合获得的批次时，当回合结束不清理");
+	game.phaseNumber = 14;
+	await buff.content({ triggername: "phaseEnd" }, {}, me);
+	assert.equal(log.removed, "gozkluyou_buff", "全部到期后移除 buff 技能");
+});
+
+test("失去陆游或 buff 被移除时：清空清单与牌上标记，并联动移除 buff", () => {
+	const { skills, me, log } = setup();
+	const held = { ...card("sha"), hasGaintag: tag => tag === "gozkluyou" };
+	me.hand = [held];
+	me.storage.gozkluyou_buff = [{ id: held.cardid, since: 5 }];
+	me.storage.gozkluyou = ["tao"];
+	skills.gozkluyou.subSkill.buff.onremove(me);
 	assert.equal(me.storage.gozkluyou_buff, undefined);
-	assert.equal(log.removed, "gozkluyou_buff");
+	assert.deepEqual(log.removedTags, [["gozkluyou", [held.cardid]]]);
+	skills.gozkluyou.onremove(me);
+	assert.equal(log.removed, "gozkluyou_buff", "失去陆游时一并移除 buff");
+	assert.equal(me.storage.gozkluyou, undefined, "已记录的牌名一并清掉");
+	assert.ok(log.unmarked.includes("gozkluyou"));
+});
+
+test("规范：默认询问模式的两个技能显式写了 check；buff 用 forced + popup:false 而非 silent", () => {
+	const { skills } = setup();
+	const sub = skills.gozkluyou.subSkill;
+	assert.equal(sub.record.check(), true);
+	assert.equal(sub.gain.check(), true);
+	assert.equal(sub.buff.forced, true);
+	assert.equal(sub.buff.popup, false);
+	assert.equal(sub.buff.silent, undefined);
 });
 
 test("AI：装备牌优先级最低，牌堆里更多的牌名更优先，手里已有的陆游牌同名时略微降权", () => {
@@ -199,7 +252,7 @@ test("AI：装备牌优先级最低，牌堆里更多的牌名更优先，手里
 test("AI 出牌：陆游牌比同名普通牌优先级高，非陆游牌与无效优先级不受影响", () => {
 	const { skills, me } = setup();
 	const luyou = card("sha"), plain = card("sha");
-	me.storage.gozkluyou_buff = [luyou];
+	me.storage.gozkluyou_buff = [{ id: luyou.cardid, since: 5 }];
 	const aiOrder = skills.gozkluyou.subSkill.buff.mod.aiOrder;
 	assert.equal(aiOrder(me, luyou, 4), 5.5, "陆游牌 +1.5");
 	assert.equal(aiOrder(me, { name: "sha", cards: [luyou] }, 4), 5.5, "以陆游牌转化/包装的牌同样加成");
