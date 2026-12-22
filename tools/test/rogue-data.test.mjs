@@ -1021,6 +1021,16 @@ check("肉鸽内部徽记：保留徽记与效果，不进入音洄等技能获�
 	return "4 个徽记载体仍可显示、不可被获取；真实词缀可获取";
 });
 
+check("属性强化与奇物同在 damageBegin1：两个载体都静默，免得本体弹「选择下一个触发的技能」", () => {
+	const skillTable = modeModule.createModeConfig().skill;
+	// 本体 arrangeTrigger：同优先级有 silent 技能就直接先跑它、不弹排序选择框
+	for (const id of ["rogue_stat", "rogue_curio"]) {
+		assertEqual(skillTable[id]?.silent, true, `${id} 必须 silent: true`);
+		assertEqual(skillTable[id]?.forced, true, `${id} 仍应是 forced`);
+	}
+	return "rogue_stat / rogue_curio 均 silent + forced";
+});
+
 check("深渊词缀配置：池子项数、技能本体、双键翻译与承载时机都齐备，并随模式一起注册", () => {
 	const modeConfig = modeModule.createModeConfig();
 	const pool = abyssConfig.AFFIX_POOL;
