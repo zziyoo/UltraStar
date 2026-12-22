@@ -1008,13 +1008,37 @@ await check("多敌人胜利：遐蝶阵容必须全部死亡，复活不能提�
 	await flush();
 	assertEqual(game.players.length, 4, "遐蝶阵容应实际建出 3 名敌人");
 	const [first, butterfly, third] = game.players.slice(1);
+	// 敌方死亡奖励（复用斗地主 dieAfter2 的 chooseDrawRecover(2)）：每死一人，其余存活敌人各一次
+	const rewards = [];
+	for (const enemy of [first, butterfly, third]) {
+		enemy.chooseDrawRecover = (...args) => {
+			rewards.push({ who: enemy, args });
+			return Promise.resolve();
+		};
+	}
+	game.me.chooseDrawRecover = () => {
+		rewards.push({ who: game.me, args: [] });
+		return Promise.resolve();
+	};
 	first.__alive = false;
+	await lib.element.player.dieAfter2.call(first);
+	assertEqual(rewards.length, 2, "死一个敌人，其余两个存活敌人各奖励一次");
+	assert(rewards.every(item => item.who !== first && item.who !== game.me), "死者与玩家都不拿奖励");
+	assert(rewards.every(item => item.args.length === 1 && item.args[0] === 2), "奖励是 chooseDrawRecover(2)");
+	rewards.length = 0;
+	await lib.element.player.dieAfter2.call(game.me);
+	assertEqual(rewards.length, 0, "玩家一方阵亡不触发敌方奖励");
 	lib.element.player.dieAfter.call(first);
 	assertEqual(log.filter(item => item.type === "over").length, 0, "死亡一个敌人不能胜利");
 	first.__alive = true;
 	lib.element.player.dieAfter.call(first);
 	assertEqual(log.filter(item => item.type === "over").length, 0, "复活敌人不能提前结算");
 	butterfly.__alive = false;
+	rewards.length = 0;
+	await lib.element.player.dieAfter2.call(butterfly);
+	// 前面用例把 first 复活过，所以此刻存活的是 first 与 third 两个
+	assertEqual(rewards.length, 2, "遐蝶倒下时 first、third 两个存活敌人各拿一次");
+	assert(rewards.every(item => item.who !== butterfly), "死者不拿奖励");
 	lib.element.player.dieAfter.call(butterfly);
 	assertEqual(log.filter(item => item.type === "over").length, 0, "仍有敌人存活时不能胜利");
 	first.__alive = false;
