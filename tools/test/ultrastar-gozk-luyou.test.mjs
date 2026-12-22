@@ -60,6 +60,10 @@ function setup({ top = [], bottom = [], pile = [], players = 4 } = {}) {
 		showCards: async () => log.shown++,
 		viewCards: async () => log.views++,
 		isIn: () => true,
+		hand: [],
+		getCards(position, filter) {
+			return this.hand.filter(filter);
+		},
 		line() {},
 		addSkill() {},
 		removeSkill(name) {
@@ -132,6 +136,7 @@ test("结束阶段：同名牌被获得、移除记录、造成与获得张数�
 	assert.equal(log.damages.length, 2, "获得两张就造成两次伤害");
 	assert.deepEqual(log.bgm, ["guaishou"]);
 	assert.equal(me.storage.gozkluyou_buff.length, 2);
+	assert.equal(me.storage.gozkluyou_got, undefined, "不再记录历史获得次数");
 	assert.deepEqual(log.gainTags, ["gozkluyou"]);
 });
 
@@ -178,7 +183,7 @@ test("不可响应：只作用于获得的牌；用完/离手的牌移出清单�
 	assert.equal(log.removed, "gozkluyou_buff");
 });
 
-test("AI：装备牌优先级最低，牌堆里更多的牌名更优先，拿过的牌名略微降权", () => {
+test("AI：装备牌优先级最低，牌堆里更多的牌名更优先，手里已有的陆游牌同名时略微降权", () => {
 	const names = [...Array(8).fill("sha"), ...Array(4).fill("tao"), "zhuge", "zhuge", "zhuge", "zhuge", "zhuge"];
 	const pile = [...names, "x", "y"].map(name => card(name));
 	const { skills, me } = setup({ pile });
@@ -186,8 +191,20 @@ test("AI：装备牌优先级最低，牌堆里更多的牌名更优先，拿过
 	assert.ok(weight("sha") > weight("tao"), "牌堆里多的牌名更高");
 	assert.ok(weight("tao") > weight("zhuge"), "装备牌排在非装备牌之后");
 	const before = weight("sha");
-	me.storage.gozkluyou_got = { sha: 2 };
-	assert.ok(weight("sha") < before && weight("sha") > before * 0.7, "拿过的牌名略微降权，而不是大幅降低");
+	me.hand = [{ name: "sha", hasGaintag: tag => tag === "gozkluyou" }, { name: "sha", hasGaintag: () => false }];
+	const after = weight("sha");
+	assert.ok(after < before && after > before * 0.7, "手里已有该牌名的陆游牌时略微降权，而不是大幅降低（只数带陆游标记的）");
+});
+
+test("AI 出牌：陆游牌比同名普通牌优先级高，非陆游牌与无效优先级不受影响", () => {
+	const { skills, me } = setup();
+	const luyou = card("sha"), plain = card("sha");
+	me.storage.gozkluyou_buff = [luyou];
+	const aiOrder = skills.gozkluyou.subSkill.buff.mod.aiOrder;
+	assert.equal(aiOrder(me, luyou, 4), 5.5, "陆游牌 +1.5");
+	assert.equal(aiOrder(me, { name: "sha", cards: [luyou] }, 4), 5.5, "以陆游牌转化/包装的牌同样加成");
+	assert.equal(aiOrder(me, plain, 4), undefined, "同名普通牌不加成");
+	assert.equal(aiOrder(me, luyou, 0), undefined, "本来就不想出的牌不加成");
 });
 
 test("角色定义：势力机、无性别、体力 4，技能与译名齐全", () => {

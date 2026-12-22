@@ -63,8 +63,6 @@ export const skills = {
 					}
 					if (!gains.length) return;
 					player.unmarkAuto("gozkluyou", gains.map(card => card.name));
-					const got = (player.storage.gozkluyou_got ??= {});
-					for (const card of gains) got[card.name] = (got[card.name] ?? 0) + 1;
 					game.playSkillBgm("guaishou");
 					await player.gain(gains, "gain2").set("gaintag", ["gozkluyou"]);
 					// 直到自己下个回合结束，这些牌无法被响应（见 gozkluyou_buff）
@@ -97,6 +95,14 @@ export const skills = {
 					name: "陆游",
 					content: "使用通过【陆游】获得的牌无法被响应，直到你下个回合结束",
 				},
+				mod: {
+					// 同名牌里优先打出无法被响应的陆游牌（做法同芙宁娜芙卡洛斯的颂诗牌）
+					aiOrder(player, card, num) {
+						if (num <= 0) return;
+						const list = player.storage.gozkluyou_buff ?? [];
+						if (list.includes(card) || card.cards?.some(cx => list.includes(cx))) return num + 1.5;
+					},
+				},
 				filter(event, player, name) {
 					const list = player.storage.gozkluyou_buff ?? [];
 					if (name === "phaseEnd") {
@@ -126,7 +132,8 @@ export const skills = {
 				},
 			},
 		},
-		// AI 记牌名的权重：预估「牌堆顶 X 张里能出现该牌名」的概率；装备牌优先级最低；拿过的牌名略微降权
+		// AI 记牌名的权重：预估「牌堆顶 X 张里能出现该牌名」的概率；装备牌优先级最低；
+		// 手里已有该牌名的陆游牌时略微降权（同名牌一回合出不了几张，再多拿收益有限）
 		getRecordWeight(name, player) {
 			const pile = Array.from(ui.cardPile.childNodes);
 			// 牌堆底的两张是刚亮出的，观看牌堆顶时基本碰不到，不计入样本
@@ -134,9 +141,9 @@ export const skills = {
 			const same = pile.slice(0, total).filter(card => card.name === name).length;
 			const num = Math.max(3, game.countPlayer());
 			const hit = 1 - Math.pow(1 - same / total, num);
-			const times = player.storage.gozkluyou_got?.[name] ?? 0;
+			const held = player.getCards("h", card => card.name === name && card.hasGaintag("gozkluyou")).length;
 			const tier = get.type(name) === "equip" ? 0 : 10;
-			return tier + hit * (1 - 0.1 * Math.min(times, 5)) + Math.random() * 0.01;
+			return tier + hit * (1 - 0.15 * Math.min(held, 4)) + Math.random() * 0.01;
 		},
 	},
 };
