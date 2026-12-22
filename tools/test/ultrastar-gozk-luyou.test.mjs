@@ -179,16 +179,28 @@ test("不可响应：只作用于清单里的牌，使用后移出清单并让�
 	assert.ok(log.marked.includes("gozkluyou_buff"), "清单变化后刷新标记");
 });
 
-test("不可响应：打出响应（lose 带 type use 但无 useCard 父事件）也要清出清单", async () => {
+test("不可响应：打出响应由 respond 清出清单（真实事件链里它的祖先含对方那张牌的 useCard）", async () => {
 	const { skills, me, log } = setup();
 	const got = card("shan");
 	me.storage.gozkluyou_buff = [{ id: got.cardid, since: 5 }];
 	const buff = skills.gozkluyou.subSkill.buff;
-	assert.equal(buff.filter(evt([got], [], { type: "use" }), me, "loseAfter"), true, "响应打出走的是 respond，不会有 useCard1");
-	assert.equal(buff.filter(evt([got], ["useCard"], { type: "use" }), me, "loseAfter"), false, "真正的使用交给 useCard1");
-	assert.equal(buff.filter(evt([got], [], { type: "discard" }), me, "loseAfter"), true, "被弃置同样清出");
-	await buff.content({ triggername: "loseAfter" }, evt([got]), me);
+	assert.ok(buff.trigger.player.includes("respond"));
+	// lose → respond → chooseToRespond → 杀的效果事件 → useCard（对方的杀）
+	const chain = ["respond", "chooseToRespond", "sha", "useCard"];
+	assert.equal(buff.filter(evt([got], chain, { type: "use" }), me, "loseAfter"), false, "type use 的离手不在 loseAfter 里处理");
+	assert.equal(buff.filter(evt([got], chain.slice(1)), me, "respond"), true);
+	await buff.content({ triggername: "respond" }, evt([got], chain.slice(1)), me);
 	assert.equal(log.removed, "gozkluyou_buff", "清单空了就移除 buff 技能");
+});
+
+test("不可响应：在别人 useCard 结算链内被弃置、被拿走也要清出清单", () => {
+	const { skills, me } = setup();
+	const got = card("sha");
+	me.storage.gozkluyou_buff = [{ id: got.cardid, since: 5 }];
+	const buff = skills.gozkluyou.subSkill.buff;
+	assert.equal(buff.filter(evt([got], ["discard", "guohe", "useCard"]), me, "loseAfter"), true, "过河拆桥弃置");
+	assert.equal(buff.filter(evt([got], ["gain", "shunshou", "useCard"]), me, "loseAfter"), true, "顺手牵羊拿走");
+	assert.equal(buff.filter(evt([got], ["useCard"], { type: "use" }), me, "loseAfter"), false, "自己使用时交给 useCard1");
 });
 
 test("不可响应：按批次到期，后获得的一批不会顺延先获得的一批", async () => {

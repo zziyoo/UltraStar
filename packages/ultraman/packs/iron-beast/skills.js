@@ -92,7 +92,7 @@ export const skills = {
 				charlotte: true,
 				forced: true,
 				popup: false,
-				trigger: { player: ["useCard1", "loseAfter", "phaseEnd"] },
+				trigger: { player: ["useCard1", "respond", "loseAfter", "phaseEnd"] },
 				mark: true,
 				marktext: "裂",
 				intro: {
@@ -115,8 +115,8 @@ export const skills = {
 						return lib.skill.gozkluyou.getBuffList(player).some(item => item.since < game.phaseNumber);
 					}
 					if (!event.cards?.some(card => lib.skill.gozkluyou.inBuff(player, card))) return false;
-					if (name === "useCard1") return true;
-					return !event.getParent("useCard");
+					if (name === "useCard1" || name === "respond") return true;
+					return event.type !== "use";
 				},
 				async content(event, trigger, player) {
 					const list = lib.skill.gozkluyou.getBuffList(player);
