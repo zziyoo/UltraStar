@@ -464,7 +464,7 @@ export function showShop(api) {
 	const refreshButton = addOverlayButton("", offerHead, () => api.refreshSkills(), "wm-rogue-shop-refresh");
 	// 收藏家的橱窗：持有锁定能力时，分区标题右侧多一枚 🔓/🔒 开关（点一下切换；锁住的那一类商店
 	// 下一场战斗结束时不再自动刷新）。没那件奇物就不画——玩家看不到自己用不上的东西
-	const skillLock = buildShopLock(offerHead, run, "skill", "技能商店", () => api.toggleLock("skill"));
+	let skillLock = buildShopLock(offerHead, run, "skill", "技能商店", () => api.toggleLock("skill"));
 	ui.create.div(".wm-rogue-shop-subtitle", `每次进店最多购买 ${SKILL_PURCHASE_COUNT} 个技能；购买后仍可刷新但不能再次购买　点卡片可看完整描述`, body);
 	const offerRow = ui.create.div(".wm-rogue-shop-cards", body);
 	const offerCards = run.shopOffers.map(offer => buildOfferCard(offerRow, offer, api));
@@ -475,12 +475,14 @@ export function showShop(api) {
 	let curioHint = null;
 	let curioRow = null;
 	let curioLock = null;
+	let curioHeadRow = null;
 	const curioCards = [];
 	if (isEndless) {
 		curioSection = ui.create.div(".wm-rogue-curio-section", body);
 		const curioHead = ui.create.div(".wm-rogue-shop-section-row", curioSection);
 		ui.create.div(".wm-rogue-shop-section-title", "奇物商店", curioHead);
 		curioLock = buildShopLock(curioHead, run, "curio", "奇物商店", () => api.toggleLock("curio"));
+		curioHeadRow = curioHead;
 		if (curioLock) {
 			curioHead.classList.add("wm-rogue-shop-section-actions");
 		}
@@ -527,6 +529,24 @@ export function showShop(api) {
 		}
 	};
 
+	/** 按当前存档补建或收掉一枚锁；返回最新的节点（没有能力时为 null） */
+	const syncShopLock = (node, head, current, kind, label) => {
+		if (!head) {
+			return node;
+		}
+		const can = canLockShop(current, kind);
+		if (can && !node) {
+			node = buildShopLock(head, current, kind, label, () => api.toggleLock(kind));
+		} else if (!can && node) {
+			node.remove();
+			node = null;
+		}
+		if (kind === "curio") {
+			head.classList[node ? "add" : "remove"]("wm-rogue-shop-section-actions");
+		}
+		return node;
+	};
+
 	const paint = current => {
 		syncOffers(current);
 		syncCurios(current);
@@ -550,6 +570,10 @@ export function showShop(api) {
 		statTitle.classList[allStatsMaxed ? "add" : "remove"]("wm-rogue-hidden");
 		statRow.classList[allStatsMaxed ? "add" : "remove"]("wm-rogue-hidden");
 		paintRefresh(refreshButton, current, soldOut, isSkillAllowed);
+		// 锁图标的有无跟着存档走：同一个商店页里刚买到收藏家的橱窗，🔒/🔓 要当场出现，
+		// 不能只在开店时判断一次（否则得换个界面再进商店才看得见）。反过来失去能力也当场收掉
+		skillLock = syncShopLock(skillLock, offerHead, current, "skill", "技能商店");
+		curioLock = syncShopLock(curioLock, curioHeadRow, current, "curio", "奇物商店");
 		paintShopLock(skillLock, current, "skill");
 		paintShopLock(curioLock, current, "curio");
 		if (curioSection) {

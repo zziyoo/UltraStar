@@ -4407,6 +4407,31 @@ await check("收藏家的橱窗：锁图标只在该出现时出现，点一下�
 	return "0 枚 → 1 枚（稀有）→ 2 枚（史诗）并各自落盘；🔒 立即置灰刷新并拒绝点击，解锁立即恢复";
 });
 
+await check("收藏家的橱窗：在商店页内买到后，锁图标当场出现（不用换界面重进）", async () => {
+	freshWorld();
+	putRun(0, {
+		mode: "endless",
+		currentBattle: null,
+		currency: { gold: 1000, exp: 0 },
+		shopOffers: [{ id: "rogue_extra", price: 10, sold: false }],
+		curioOffers: [{ id: "collector_showcase", price: 10, sold: false }],
+	});
+	session();
+	click("商店");
+	assertEqual(nodesWithClass("wm-rogue-shop-lock").length, 0, "买之前没有锁图标");
+	// 技能区的购买按钮在前，奇物区的在后：取最后一个
+	clickNode(nodesWithClass("wm-rogue-shop-buy").slice(-1)[0]);
+	await flush();
+	assert(lib.storage.rogueSlots[0].curios.includes("collector_showcase"), "橱窗已入袋");
+	assertEqual(nodesWithClass("wm-rogue-shop-lock").length, 1, "同一页内买到后立刻出现一枚锁（稀有档只锁技能商店）");
+	assertEqual(textOf(nodesWithClass("wm-rogue-shop-lock")[0]), "🔓", "新出现的锁是开锁");
+	clickNode(nodesWithClass("wm-rogue-shop-lock")[0]);
+	await flush();
+	assertEqual(lib.storage.rogueSlots[0].skillShopLocked, true, "新出现的锁可以直接点，状态落盘");
+	assertEqual(textOf(nodesWithClass("wm-rogue-shop-lock")[0]), "🔒", "图标原位变成锁上");
+	return "买到橱窗的当场出现 🔓，可直接切换";
+});
+
 await check("商店锁结算：技能锁保住候选（买过的那张留货显示已购买），奇物锁保住整批不再掷刷新", async () => {
 	const originalRandom = Math.random;
 	try {
