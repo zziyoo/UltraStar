@@ -7,6 +7,7 @@ import { registerCharacterRanks } from "../systems/tierlist.js";
 import { registerAllEquipment } from "./loader.js";
 import { registerRogueMode } from "../rogue/mode.js";
 import { VERSION, VERSION_NOTE } from "./version.js";
+import { showUpdateNotice } from "./update-notice.js";
 
 export function arenaReady() {
 			const currentVersion = VERSION;
@@ -17,28 +18,7 @@ export function arenaReady() {
 				game.saveExtensionConfig(extensionName, "version", currentVersion);
 				setTimeout(() => {
 					const updateContent = ["【奥特之星】v" + currentVersion, "本次更新内容：", VERSION_NOTE];
-					const mask = document.createElement("div");
-					Object.assign(mask.style, {
-						position: "fixed",
-						left: "0",
-						top: "0",
-						width: "100%",
-						height: "100%",
-						zIndex: 9998,
-						background: "rgba(0,0,0,0.5)"
-					});
-					ui.window.appendChild(mask);
-					const dialog = ui.create.dialog("hidden");
-					dialog.classList.add("fixed");
-					dialog.style.zIndex = 9999;
-					dialog.add('<div style="text-align:left">' + updateContent.join("<br>") + "</div>");
-					dialog.open();
-					const closeNotice = () => {
-						dialog.close();
-						mask.remove();
-					};
-					mask.addEventListener("click", closeNotice);
-					dialog.addEventListener("click", closeNotice);
+					showUpdateNotice(ui.window, updateContent);
 				}, 100);
 			}
 
@@ -60,28 +40,7 @@ export function arenaReady() {
 									"缺失文件：",
 									shown + more,
 								];
-								const mask = document.createElement("div");
-								Object.assign(mask.style, {
-									position: "fixed",
-									left: "0",
-									top: "0",
-									width: "100%",
-									height: "100%",
-									zIndex: 9998,
-									background: "rgba(0,0,0,0.5)"
-								});
-								ui.window.appendChild(mask);
-								const dialog = ui.create.dialog("hidden");
-								dialog.classList.add("fixed");
-								dialog.style.zIndex = 9999;
-								dialog.add('<div style="text-align:left">' + content.join("<br>") + "</div>");
-								dialog.open();
-								const closeNotice = () => {
-									dialog.close();
-									mask.remove();
-								};
-								mask.addEventListener("click", closeNotice);
-								dialog.addEventListener("click", closeNotice);
+								showUpdateNotice(ui.window, content);
 							} else if (missing.length === 0 && savedMissing !== 0) {
 								game.saveExtensionConfig(extensionName, "assetMissing", 0);
 							}
