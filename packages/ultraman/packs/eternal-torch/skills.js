@@ -3271,12 +3271,8 @@ export const skills = {
 		ai: {
 			order: 7,
 			result: {
-				player(player) {
-					return player.countCards("he") > 0 ? 1 : 0;
-				},
-				target(player, target) {
-					return get.attitude(player, target) < 0 ? -1 : 0;
-				},
+				// 弃置目标的牌是负收益，本体会按态度换算；自身弃牌不是正收益。
+				target: -1,
 			},
 		},
 		subSkill: {
