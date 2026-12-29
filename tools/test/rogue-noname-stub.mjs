@@ -541,6 +541,15 @@ function makePlayer() {
 	};
 	// 对齐本体 hasSkill（player.js:13272）：先展开 group 再判断；group 伙伴不独立进技能表也算拥有
 	node.hasSkill = id => game.expandSkills(node.getSkills().slice(0)).includes(id);
+	// 武将牌上的固有技能查询与 addSkill 挂入的技能表是两套口径。
+	node.isUnseen = () => false;
+	node.getOriginalSkills = () => [...(lib.character[node.name]?.skills ?? [])];
+	node.getStockSkills = (unowned, unique, hidden) => node.getOriginalSkills().filter(id => {
+		const info = lib.skill[id];
+		return (unowned || node.hasSkill(id)) && (unique || (info && !info.unique && !info.temp && !info.sub && !info.charlotte));
+	});
+	node.hasStockSkill = (id, ...args) => game.expandSkills(node.getStockSkills(...args)).includes(id);
+
 	// 对齐本体 getSkills：技能表 + 各 additionalSkills 名下的派生技能合并去重
 	// （桩里没有装备区/屏蔽体系，其余参数不改变结果）
 	node.getSkills = () => {

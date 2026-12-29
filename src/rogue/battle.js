@@ -19,9 +19,70 @@ export { isEnemyUsable };
 
 const BASE_START_HAND = 4;
 let rogueBattleEnemies = [];
+// 只覆盖本局原始玩家的固有技能查询，不改全局武将定义或 Player 原型。
+const battleStockOwners = new Map();
+
+function clearBattleStockSkills() {
+	for (const [player, record] of battleStockOwners) {
+		for (const name of ["getOriginalSkills", "getStockSkills"]) {
+			if (record.descriptors[name]) Object.defineProperty(player, name, record.descriptors[name]);
+			else delete player[name];
+		}
+	}
+	battleStockOwners.clear();
+}
 
 export function clearBattleState() {
+	clearBattleStockSkills();
 	rogueBattleEnemies = [];
+}
+
+/**
+ * 已装备的肉鸽技能属于本局武将牌原有技能，和本体双将的技能归属相同。
+ * 仍由 addSkill 正常登记触发器；只补充本体两个固有技能查询的来源。
+ * 保留 getStockSkills 的 unowned / unique / hidden 过滤及原武将（含双将）的查询结果，
+ * 因此 group 伙伴由 hasStockSkill 正常展开，失去或被屏蔽的技能不会被当作当前仍拥有。
+ * 不纳入未装备背包、奇物临时技能、属性与奇物机制载体；不写 lib.character。
+ */
+export function installBattleStockSkills(player, skillIds) {
+	const ids = [...new Set((Array.isArray(skillIds) ? skillIds : []).filter(id => typeof id === "string" && lib.skill[id]))];
+	let record = battleStockOwners.get(player);
+	if (record) {
+		record.ids = ids;
+		return;
+	}
+	// 兼容未提供固有技能查询的旧客户端：仍保持正常 addSkill 能力。
+	if (typeof player.getOriginalSkills !== "function" || typeof player.getStockSkills !== "function") return;
+	const original = player.getOriginalSkills;
+	const stock = player.getStockSkills;
+	record = {
+		ids,
+		descriptors: {
+			getOriginalSkills: Object.getOwnPropertyDescriptor(player, "getOriginalSkills"),
+			getStockSkills: Object.getOwnPropertyDescriptor(player, "getStockSkills"),
+		},
+	};
+	battleStockOwners.set(player, record);
+	Object.defineProperty(player, "getOriginalSkills", {
+		configurable: true, writable: true,
+		value(...args) {
+			const base = original.apply(this, args);
+			if (this !== player || this.isUnseen(0)) return base;
+			return [...new Set([...base, ...record.ids])];
+		},
+	});
+	Object.defineProperty(player, "getStockSkills", {
+		configurable: true, writable: true,
+		value(unowned, unique, hidden) {
+			const base = stock.call(this, unowned, unique, hidden);
+			if (this !== player || (!hidden && this.isUnseen(0))) return base;
+			const equipped = record.ids.filter(id => {
+				const info = lib.skill[id];
+				return (unowned || this.hasSkill(id)) && (unique || (info && !info.unique && !info.temp && !info.sub && !info.charlotte));
+			});
+			return [...new Set([...base, ...equipped])];
+		},
+	});
 }
 
 function characterExists(id) {
@@ -311,6 +372,7 @@ export function resolveBattle(run, enemies, options = {}) {
  * @param {object} event 承载本局的 GameEvent
  */
 export async function beginBattle(event, run, enemies) {
+	clearBattleStockSkills();
 	game.prepareArena(1 + enemies.length);
 	perfMark("prepareArena 建局");
 
@@ -323,6 +385,8 @@ export async function beginBattle(event, run, enemies) {
 	game.me.rogueCurioRun = { openPanel: () => showBattleCurios(run) };
 	// 装备中的技能在这里挂上；group 伙伴由本体 addSkill→addSkillTrigger 内部展开登记，
 	// 不进 player.skills（面板只显示主技能），存档与「装备位」统计始终只看 run.skills 本身（背包里的不参战）
+	// 先登记原有技能归属，让实际技能 init 中调用固有技能接口也识别本局装备。
+	installBattleStockSkills(game.me, run.skills);
 	grantSkills(game.me, run.skills, "存档里的技能未注册");
 	const bonuses = sumStatEffects(run.stats);
 	applyEffects(game.me, bonuses, true);

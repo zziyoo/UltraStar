@@ -844,6 +844,12 @@ await check("运行时发技能：group 伙伴只登记触发器、不进技能�
 	assertEqual(game.me.__skills.filter(id => id.startsWith("grp_buy")).join(","), "grp_buy", "运行时技能表只应出现主技能（group 伙伴不额外占一条）");
 	assertEqual(game.me.getSkills().includes("grp_buy_locked"), false, "getSkills（技能面板数据源）不包含 group 伙伴");
 	assert(game.me.hasSkill("grp_buy_locked"), "group 伙伴仍按本体 hasSkill 展开语义算拥有");
+	assert(game.me.getOriginalSkills().includes("grp_buy"), "装备技能属于本局武将原有技能");
+	assert(game.me.getStockSkills().includes("grp_buy"), "本体固有技能查询识别装备技能");
+	assert(game.me.hasStockSkill("grp_buy_locked"), "固有技能的 group 伙伴仍由本体展开");
+	assert(!game.me.getOriginalSkills().includes("rogue_stat"), "机制标记不是原有技能");
+	assert(!game.players[1].getOriginalSkills().includes("grp_buy"), "不串到敌方");
+
 	assert((lib.hook[`${game.me.playerid}_player_damageBegin3`] ?? []).includes("grp_buy_locked"), "group 伙伴的触发器照常登记");
 	const saved = lib.storage.rogueSlots[5];
 	assertEqual(saved.skills.length, 1, "存档里只有主技能");
@@ -7360,6 +7366,9 @@ await check("万象武装匣：开战前抽定并真实挂上临时技能，装�
 		assertEqual(JSON.stringify(slot.skills), JSON.stringify(["own_one", "own_two", "own_three"]), "原装备位一个不增（仍 3 个）");
 		assert(slot.skillInventory.includes(temp), "背包里的该技能仍保留");
 		assert(game.me.hasSkill(temp), "临时技能真的注册到战斗角色身上");
+		assert(!game.me.getStockSkills(true, true).includes(temp), "万象武装匣临时技能不是武将牌固有技能");
+		assert(["own_one", "own_two", "own_three"].every(id => game.me.getStockSkills(true, true).includes(id)), "无尽模式三个已装备技能均计入固有技能");
+
 		assertEqual(game.me.__skills.filter(id => id === "own_four").length, 1, "临时主技能只上技能表一次");
 		assert(!game.me.__skills.includes("own_four_part") && !game.me.getSkills().includes("own_four_part"), "group 伙伴不独立显示在技能表/技能面板");
 		assert(game.me.hasSkill("own_four_part"), "group 伙伴仍按本体展开语义算拥有");
