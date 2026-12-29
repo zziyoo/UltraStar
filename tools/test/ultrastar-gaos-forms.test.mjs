@@ -97,11 +97,11 @@ const get = {
 	owner(card) {
 		return game.players.find(player => player.hand.includes(card));
 	},
-	suit(card) {
-		return card.suit;
+	suit(card, owner) {
+		return owner !== false && card.pos === "h" ? card.suitMod ?? card.suit : card.suit;
 	},
-	number(card) {
-		return card?.number;
+	number(card, owner) {
+		return owner !== false && card?.pos === "h" ? card.numberMod ?? card.number : card?.number;
 	},
 	color(card) {
 		if (card?.color !== undefined) return card.color;
@@ -234,6 +234,9 @@ function makePlayer(options = {}) {
 		gainHistory: [],
 		gaintagCalls: [],
 		hand: options.hand ?? [],
+		equipment: options.equipment ?? [],
+		cardQueue: options.cardQueue ?? [],
+		cardChoices: [],
 		expansions: [],
 		dead: options.dead ?? false,
 		markCalls: [],
@@ -295,6 +298,10 @@ function makePlayer(options = {}) {
 		addToExpansion(cards, source, animate) {
 			const list = Array.isArray(cards) ? cards : [cards];
 			for (const card of list) {
+				const handIndex = this.hand.indexOf(card);
+				if (handIndex >= 0) this.hand.splice(handIndex, 1);
+				const equipIndex = this.equipment.indexOf(card);
+				if (equipIndex >= 0) this.equipment.splice(equipIndex, 1);
 				card.pos = "x";
 				this.expansions.push(card);
 			}
@@ -338,6 +345,7 @@ function makePlayer(options = {}) {
 		},
 		getCards(position) {
 			if (position === "h") return this.hand.slice();
+			if (position === "he") return [...this.hand, ...this.equipment];
 			if (position === "x") return this.expansions.slice();
 			return [...this.hand, ...this.expansions];
 		},
@@ -362,6 +370,17 @@ function makePlayer(options = {}) {
 		canCompare(target, goon) {
 			// 本体第二个参数仅允许发起方暂时没有手牌。
 			return target !== this && (goon === true || this.hand.length > 0) && target.hand.length > 0 && !options.noCompareSource && !target.noCompareTarget;
+		},
+		chooseCard(config) {
+			this.cardChoices.push(config);
+			return {
+				set(key, value) { config[key] = value; return this; },
+				async forResult() {
+					const candidates = player.getCards(config.position);
+					const card = player.cardQueue.shift() ?? candidates[0];
+					return card && candidates.includes(card) ? { bool: true, cards: [card] } : { bool: false };
+				},
+			};
 		},
 		chooseTarget(prompt, forced, filter = () => true) {
 			const event = { player, prompt, forced };
@@ -610,118 +629,79 @@ await check("getNewDiscardCards：loseAsync 包装去重与位置过滤", () => 
 	equal(shared.skills.aohonghei.getNewDiscardCards(noGetd).length, 0, "无 getd 的事件安全返回空");
 });
 
-await check("宇宙：每轮首个回合或自己回合开始放置“宇”，不判断是否已有“宇”", async () => {
+await check("宇宙：每轮开始与自己的回合开始分别摸一张并选择一张牌作为宇", async () => {
 	resetBoard();
 	const place = skills.yzrmgsyuzhou.subSkill.place;
-	const player = makePlayer();
+	const hand = makeCard("sha", "spade", 9);
+	const equip = makeCard("zhuge", "club", 1, "equip");
+	const player = makePlayer({ hand: [hand], equipment: [equip], cardQueue: [hand, equip] });
 	game.players = [player];
-	assert(!place.filter({ player: makePlayer({ name: "别人" }) }, player), "他人回合非首轮不触发");
-	assert(place.filter({ player: makePlayer({ name: "别人" }), _roundStart: true }, player), "每轮第一个回合开始时触发");
-	assert(place.filter({ player }, player), "自己的回合开始时触发");
-	const topCard = pileCard("sha", "spade", 9);
-	await place.content({}, { player: game.players[0] }, player);
-	equal(player.expansions.length, 1, "宇置于武将牌上");
-	equal(player.expansions[0], topCard, "宇来自牌堆顶");
-	assert(player.expansions[0].hasGaintag("yzrmgsyuzhou_yu"), "宇带扩展区标记");
-	assert(player.markCalls.some(call => call[0] === "mark" && call[1] === "yzrmgsyuzhou_yu"), "宇标记显示");
-	assert(place.filter({ player }, player), "已有宇时仍可再次放置");
-	const yuMark = skills.yzrmgsyuzhou.subSkill.yu;
-	equal(yuMark.marktext, "宇", "宇标记文本");
-	equal(yuMark.intro.content, "expansion", "宇展示扩展区牌面");
-	// 主技能 onremove 清理扩展区
-	const other = pileCard("shan", "heart", 3);
-	player.expansions.push(other);
-	other.addGaintag("yzrmgsyuzhou_yu");
-	other.pos = "x";
-	skills.yzrmgsyuzhou.onremove(player);
-	equal(player.expansions.length, 0, "技能移除时宇被弃置");
-	equal(ui.discardPile.childNodes.includes(other), true, "宇进入弃牌堆");
+	const other = makePlayer({ name: "别人" });
+	equal(place.trigger.global, "roundStart", "每轮开始时触发");
+	equal(place.trigger.player, "phaseBegin", "仅自己回合开始时触发");
+	assert(place.filter({ player: other }, player, "roundStart"), "轮开始触发");
+	assert(!place.filter({ player: other }, player, "phaseBegin"), "无关回合不触发");
+	assert(place.filter({ player }, player, "phaseBegin"), "自己回合触发");
+	await place.content({}, { player: other }, player);
+	equal(player.drawCalls.join(","), "1", "轮开始先摸一张");
+	equal(player.expansions[0], hand, "选择手牌作为宇，不是额外取牌堆顶");
+	assert(!player.hand.includes(hand), "宇离开手牌区");
+	await place.content({}, { player }, player);
+	equal(player.drawCalls.join(","), "1,1", "两个独立时机各摸一张");
+	equal(player.expansions[1], equip, "可选择装备牌");
+	assert(!player.equipment.includes(equip), "宇离开装备区");
+	assert(player.expansions.every(card => card.hasGaintag("yzrmgsyuzhou_yu")), "宇有扩展标记");
+	assert(player.markCalls.some(call => call[1] === "yzrmgsyuzhou_yu"), "宇标记显示");
+	equal(skills.yzrmgsyuzhou.subSkill.yu.intro.content, "expansion", "宇显示扩展牌");
+	await skills.yzrmgsyuzhou.onremove(player);
+	equal(player.expansions.length, 0, "技能移除清理剩余宇");
+	assert(ui.discardPile.childNodes.includes(hand) && ui.discardPile.childNodes.includes(equip), "剩余宇进入弃牌堆");
 });
 
-await check("宇宙：相同点数入弃牌堆触发，点数不同不触发", async () => {
+await check("宇宙：相同点数入弃牌堆触发，不同点数不触发", async () => {
 	resetBoard();
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;
 	const player = makePlayer();
 	game.players = [player];
 	const yu = makeCard("sha", "club", 6);
-	yu.addGaintag("yzrmgsyuzhou_yu");
-	yu.pos = "x";
-	player.expansions.push(yu);
-	const batch = [pileCard("shan", "heart", 6, "d"), pileCard("tao", "diamond", 6, "d"), pileCard("sha", "spade", 8, "d")];
-	const event = { name: "cardsDiscard", getd: () => batch, cards: batch };
-	assert(gain.filter(event, player), "存在同点数牌应触发");
-	const different = [pileCard("shan", "heart", 5, "d")];
-	assert(!gain.filter({ name: "cardsDiscard", getd: () => different, cards: different }, player), "点数不同不应触发");
+	yu.addGaintag("yzrmgsyuzhou_yu");yu.pos = "x";player.expansions.push(yu);
+	const card = pileCard("shan", "heart", 6, "d");
+	assert(gain.filter({ name: "cardsDiscard", getd: () => [card] }, player), "点数相同但花色不同也触发");
+	const different = pileCard("shan", "heart", 5, "d");
+	assert(!gain.filter({ name: "cardsDiscard", getd: () => [different] }, player), "点数不同不触发");
 });
 
-await check("宇宙：少于四张手牌时 AI 选择获得同点数牌，不再执行额外回合", async () => {
-	resetBoard();
-	const gain = skills.yzrmgsyuzhou.subSkill.gain;
-	const player = makePlayer();
-	game.players = [player];
-	const yu = makeCard("sha", "club", 6);
-	yu.addGaintag("yzrmgsyuzhou_yu");
-	yu.pos = "x";
-	player.expansions.push(yu);
-	const discardMatch1 = pileCard("shan", "heart", 6, "d");
-	const discardMatch2 = pileCard("tao", "diamond", 6, "d");
-	pileCard("sha", "spade", 8, "d");
-	const pileMatch1 = pileCard("wugu", "club", 6);
-	const pileMatch2 = pileCard("juedou", "spade", 6);
-	pileCard("shan", "diamond", 7);
-	const batch = [discardMatch1, discardMatch2];
-	await gain.content({}, { name: "cardsDiscard", getd: () => batch }, player);
-	equal(player.loseCalls.length, 1, "宇被弃置一次");
-	equal(player.expansions.length, 0, "扩展区清空");
-	assert(player.markCalls.some(call => call[0] === "unmark" && call[1] === "yzrmgsyuzhou_yu"), "宇标记移除");
-	const gained = player.gainCalls[0] ?? [];
-	for (const card of [yu, discardMatch1, discardMatch2, pileMatch1, pileMatch2]) {
-		assert(gained.includes(card), `应获得同点数牌: ${card.name}`);
-	}
-	assert(!gained.some(card => card.number === 7 || card.number === 8), "不同点数牌不应获得");
-	equal(player.insertCalls.length, 0, "选择获得牌时不插入回合");
-	// 弃置宇产生的 loseAfter 不会再触发：扩展区已空
-	assert(!gain.filter({ name: "lose", getd: () => [yu] }, player), "移除宇自身不重复触发");
-});
-
-await check("宇宙：一次多张同点数牌只触发一次，不重复插入回合", async () => {
+await check("宇宙：同次弃牌的花色点数组合取并集、获得匹配的宇并插入一次额外回合", async () => {
 	resetBoard();
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;
 	const player = makePlayer({ hand: Array.from({ length: 4 }, () => makeCard("sha", "heart", 3)) });
 	game.players = [player];
-	const yu = makeCard("sha", "club", 6);
-	yu.addGaintag("yzrmgsyuzhou_yu");
-	yu.pos = "x";
-	player.expansions.push(yu);
-	const batch = [pileCard("shan", "heart", 6, "d"), pileCard("tao", "diamond", 6, "d"), pileCard("sha", "spade", 6, "d")];
-	// 触发器对同一事件只结算一次（引擎保证），内容只执行一轮
-	assert(gain.filter({ name: "cardsDiscard", getd: () => batch }, player), "存在同点数即触发");
+	const yu6 = makeCard("sha", "club", 6), yu6b = makeCard("tao", "spade", 6), yu8 = makeCard("tao", "diamond", 8), yu9 = makeCard("sha", "heart", 9);
+	for (const yu of [yu6, yu6b, yu8, yu9]) { yu.addGaintag("yzrmgsyuzhou_yu"); yu.pos = "x"; player.expansions.push(yu); }
+	const disc1 = pileCard("shan", "heart", 6, "d"), disc2 = pileCard("tao", "diamond", 6, "d"), disc3 = pileCard("sha", "club", 8, "d");
+	const pile1 = pileCard("wugu", "heart", 6), pile2 = pileCard("juedou", "diamond", 6), pile3 = pileCard("sha", "club", 8);
+	const wrongSuit = pileCard("sha", "spade", 6), wrongNum = pileCard("sha", "heart", 8), irrelevant = pileCard("sha", "heart", 7, "d");
+	const batch = [disc1, disc2, disc3, irrelevant, disc1];
 	await gain.content({}, { name: "cardsDiscard", getd: () => batch }, player);
-	equal(player.insertCalls.length, 1, "单次触发只插入一个额外回合");
-	equal(player.gainCalls.length, 0, "四张手牌时 AI 选择额外回合，不再获得牌");
+	const gained = player.gainCalls.flat();
+	for (const card of [yu6, yu6b, yu8, disc1, disc2, disc3, pile1, pile2, pile3]) assert(gained.includes(card), "应获得匹配的宇/花色点数组合牌");
+	for (const card of [wrongSuit, wrongNum, irrelevant, yu9]) assert(!gained.includes(card), "不能获得未匹配的牌");
+	equal(new Set(gained).size, gained.length, "不重复获得");
+	equal(player.loseCalls.length, 0, "宇直接获得，未进入弃牌堆");
+	assert(player.expansions.includes(yu9), "不匹配宇保留");
+	equal(player.insertCalls.length, 1, "一批触发一次额外回合且与获得同时生效");
+	assert(!player.controlChoices, "没有二选一");
+	assert(!gain.filter({ name: "cardsDiscard", getd: () => batch }, player), "已获得的牌和宇不会重复触发");
 });
 
-await check("宇宙：只弃置触发点数的“宇”，保留其他点数的“宇”", async () => {
-	resetBoard();
-	const gain = skills.yzrmgsyuzhou.subSkill.gain;
-	const player = makePlayer({ controlQueue: ["执行额外回合"] });
-	game.players = [player];
-	const yu6 = makeCard("sha", "club", 6);
-	yu6.addGaintag("yzrmgsyuzhou_yu");
-	yu6.pos = "x";
-	const yu8 = makeCard("tao", "diamond", 8);
-	yu8.addGaintag("yzrmgsyuzhou_yu");
-	yu8.pos = "x";
-	player.expansions.push(yu6, yu8);
-	const batch = [pileCard("shan", "heart", 6, "d")];
-	assert(gain.filter({ name: "cardsDiscard", getd: () => batch }, player), "同点数触发");
-	await gain.content({}, { name: "cardsDiscard", getd: () => batch }, player);
-	equal(player.loseCalls.length, 1, "只弃置一次");
-	equal(player.loseCalls[0].length, 1, "只弃置点数6的宇");
-	equal(player.loseCalls[0][0], yu6, "弃置的是点数6的宇");
-	assert(player.expansions.includes(yu8), "点数8的宇保留");
-	assert(!player.markCalls.some(call => call[0] === "unmark" && call[1] === "yzrmgsyuzhou_yu"), "仍有宇时不移除标记");
-	equal(player.insertCalls.length, 1, "仍安排一个额外回合");
+await check("宇宙：全部宇获得后移除标记，仍执行一次额外回合", async () => {
+	resetBoard();const player = makePlayer();game.players = [player];
+	const yu = makeCard("shan", "spade", 2);yu.addGaintag("yzrmgsyuzhou_yu");yu.pos = "x";player.expansions.push(yu);
+	const discarded = pileCard("sha", "club", 2, "d");
+	await skills.yzrmgsyuzhou.subSkill.gain.content({}, { name: "cardsDiscard", getd: () => [discarded] }, player);
+	assert(player.hand.includes(yu) && player.hand.includes(discarded), "宇和弃牌都获得");
+	assert(player.markCalls.some(call => call[0] === "unmark" && call[1] === "yzrmgsyuzhou_yu"), "无剩余宇取消标记");
+	equal(player.insertCalls.length, 1, "奖励额外回合");
 });
 
 const pindian = skills.rsgsrishi.subSkill.pindian;
@@ -1062,18 +1042,20 @@ await check("未来：移除重获不绕过每回合同名限次，缺席回合�
 	game.phaseNumber++;
 	assert(gain.filter(event, player), "缺席回合开始也可重新获得");
 });
-await check("宇宙：弃宇过程中死亡不得获得牌或安排额外回合", async () => {
+await check("宇宙：获得过程中死亡不再安排额外回合，已经死亡不获得", async () => {
 	resetBoard();
 	const player = makePlayer();
 	const yu = makeCard("sha", "club", 6);
-	yu.addGaintag("yzrmgsyuzhou_yu");
-	player.expansions = [yu];
-	const lose = player.loseToDiscardpile;
-	player.loseToDiscardpile = async cards => { await lose.call(player, cards); player.dead = true; };
+	yu.addGaintag("yzrmgsyuzhou_yu");player.expansions = [yu];
+	const gain = player.gain;
+	player.gain = async cards => { await gain.call(player, cards); player.dead = true; };
 	const match = pileCard("shan", "heart", 6, "d");
 	await skills.yzrmgsyuzhou.subSkill.gain.content({}, { name: "cardsDiscard", getd: () => [match] }, player);
-	equal(player.gainCalls.length, 0, "死亡后不获得");
+	equal(player.gainCalls.length, 1, "获得宇和牌为一次结算");
 	equal(player.insertCalls.length, 0, "死亡后不安排回合");
+	const dead = makePlayer({ dead: true });dead.expansions = [yu];
+	await skills.yzrmgsyuzhou.subSkill.gain.content({}, { name: "cardsDiscard", getd: () => [match] }, dead);
+	equal(dead.gainCalls.length, 0, "已经死亡不能获得");
 });
 await check("未来：更换武将清空 storage 后仍保留当前回合获得历史", () => {
 	resetBoard();
@@ -1083,28 +1065,24 @@ await check("未来：更换武将清空 storage 后仍保留当前回合获得�
 	const next = pileCard("sha", "club", 7, "d");
 	assert(!skills.wlgswl.subSkill.gain.filter({ name: "cardsDiscard", getd: () => [next] }, player), "本体换将清空 storage 不得重置同回合次数");
 });
-await check("宇宙：两个持有者弃宇事件嵌套时各触发一次", async () => {
+await check("宇宙：两个持有者同一次入弃牌堆事件分别获宇与额外回合", async () => {
 	resetBoard();
-	const first = makePlayer({ controlQueue: ["执行额外回合"] });
-	const second = makePlayer({ controlQueue: ["执行额外回合"] });
+	const first = makePlayer();
+	const second = makePlayer();
 	game.players = [first, second];
-	for (const player of game.players) {
-		const yu = makeCard("sha", "club", 6);
-		yu.addGaintag("yzrmgsyuzhou_yu");
-		player.expansions = [yu];
-	}
+	const yus = game.players.map(player => {
+		const yu = makeCard("sha", "club", 6);yu.addGaintag("yzrmgsyuzhou_yu");player.expansions = [yu];return yu;
+	});
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;
-	const lose = first.loseToDiscardpile;
-	first.loseToDiscardpile = async cards => {
-		await lose.call(first, cards);
-		const nested = { name: "lose", getParent: () => ({ name: "loseToDiscardpile" }), getd: () => cards };
-		if (gain.filter(nested, second)) await gain.content({}, nested, second);
-	};
 	const match = pileCard("shan", "heart", 6, "d");
 	const event = { name: "cardsDiscard", getd: () => [match] };
 	await gain.content({}, event, first);
-	equal(first.loseCalls.length, 1, "第一名弃宇一次");
-	equal(second.loseCalls.length, 1, "第二名弃宇一次");
+	assert(first.hand.includes(yus[0]) && first.hand.includes(match), "第一名获得自己的宇与匹配牌");
+	match.numberMod = 7; match.suitMod = "spade";
+	assert(gain.filter(event, second), "事件发生后，即使实体牌被第一名拿走，第二名仍可触发");
+	await gain.content({}, event, second);
+	assert(second.hand.includes(yus[1]) && !second.hand.includes(match), "第二名只获得自己的宇及仍在牌堆或弃牌堆的匹配牌");
+	equal(first.loseCalls.length + second.loseCalls.length, 0, "双方都没有弃宇");
 	equal(first.insertCalls.length, 1, "第一名一个额外回合");
 	equal(second.insertCalls.length, 1, "第二名一个额外回合");
 	assert(!gain.filter(event, first) && !gain.filter(event, second), "原弃牌事件不再重复触发");

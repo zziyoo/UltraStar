@@ -4351,6 +4351,18 @@ export const skills = {
 	yzrmgsyuzhou: {
 		inherit: "aohonghei",
 		group: ["aohonghei_use", "aohonghei_mark", "yzrmgsyuzhou_place", "yzrmgsyuzhou_gain"],
+		getEnteredDiscardCards(event) {
+			if (!event || typeof event.getd !== "function") return [];
+			if (event.name === "lose" && event.getParent?.()?.name === "loseAsync") return [];
+			// getd records the cards that entered the discard pile. Another
+			// holder may already have gained them during this same event.
+			const cards = event.getd();
+			if (cards.length) return [...new Set(cards)].filter(card => get.itemtype(card) === "card");
+			if (event.name === "lose" && event.position === ui.discardPile) {
+				return [...new Set(event.cards ?? [])].filter(card => get.itemtype(card) === "card");
+			}
+			return lib.skill.aohonghei.getNewDiscardCards(event);
+		},
 		onremove(player) {
 			lib.skill.aohonghei.refreshOnRemove(player);
 			const cards = player.getExpansions("yzrmgsyuzhou_yu");
@@ -4361,20 +4373,30 @@ export const skills = {
 		},
 		subSkill: {
 			place: {
-				trigger: { global: "phaseBegin" },
+				trigger: { global: "roundStart", player: "phaseBegin" },
 				forced: true,
-				filter(event, player) {
-					return player.isIn() && (event._roundStart || event.player === player);
+				filter(event, player, name) {
+					return player.isIn() && (name === "roundStart" || event.player === player);
 				},
 				async content(event, trigger, player) {
 					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
-					const cards = get.cards(1);
-					if (!cards.length) return;
-					const next = player.addToExpansion(cards, player, "give");
+					await player.draw();
+					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou") || !player.countCards("he")) return;
+					const result = await player
+						.chooseCard({
+							position: "he",
+							selectCard: 1,
+							forced: true,
+							prompt: "宇宙：将一张牌置于武将牌上，称为“宇”",
+						})
+						.set("ai", card => 7 - get.value(card, player))
+						.forResult();
+					if (!result.bool || !result.cards?.length || !player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
+					const next = player.addToExpansion(result.cards, player, "give");
 					next.gaintag.add("yzrmgsyuzhou_yu");
 					await next;
-					player.markSkill("yzrmgsyuzhou_yu");
-					game.log(player, "将牌堆顶的一张牌置于武将牌上，称为“宇”");
+					if (player.countExpansions("yzrmgsyuzhou_yu")) player.markSkill("yzrmgsyuzhou_yu");
+					game.log(player, "将一张牌置于武将牌上，称为“宇”");
 				},
 			},
 			yu: {
@@ -4393,35 +4415,24 @@ export const skills = {
 					if (!player.isIn()) return false;
 					const yu = player.getExpansions("yzrmgsyuzhou_yu");
 					if (!yu.length) return false;
-					const cards = lib.skill.aohonghei.getNewDiscardCards(event);
-					return cards.some(card => yu.some(yuCard => get.number(yuCard) === get.number(card)));
+					const cards = lib.skill.yzrmgsyuzhou.getEnteredDiscardCards(event);
+					return cards.some(card => Number.isFinite(get.number(card, false)) && yu.some(yuCard => get.number(yuCard, false) === get.number(card, false)));
 				},
 				async content(event, trigger, player) {
 					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
 					const yu = player.getExpansions("yzrmgsyuzhou_yu").slice();
 					if (!yu.length) return;
-					const cards = lib.skill.aohonghei.getNewDiscardCards(trigger);
-					const nums = Array.from(new Set(yu.map(yuCard => get.number(yuCard)).filter(num => cards.some(card => get.number(card) === num))));
-					if (!nums.length) return;
-					const targets = yu.filter(yuCard => nums.includes(get.number(yuCard)));
-					await player.loseToDiscardpile(targets);
+					const cards = lib.skill.yzrmgsyuzhou.getEnteredDiscardCards(trigger);
+					const matched = cards.filter(card => Number.isFinite(get.number(card, false)) && yu.some(yuCard => get.number(yuCard, false) === get.number(card, false)));
+					if (!matched.length) return;
+					const nums = new Set(matched.map(card => get.number(card, false)));
+					const targets = yu.filter(card => nums.has(get.number(card, false)));
+					const available = Array.from(ui.cardPile.childNodes)
+						.concat(Array.from(ui.discardPile.childNodes))
+						.filter(card => get.itemtype(card) === "card" && matched.some(other => get.number(card, false) === get.number(other, false) && get.suit(card, false) === get.suit(other, false)));
+					await player.gain([...new Set([...targets, ...available])], "gain2");
 					if (!player.countExpansions("yzrmgsyuzhou_yu")) player.unmarkSkill("yzrmgsyuzhou_yu");
-					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
-					const result = await player
-						.chooseControl("获得同点数的牌", "执行额外回合")
-						.set("prompt", "宇宙：请选择一项")
-						.set("ai", () => {
-							const player = get.player();
-							return player.countCards("h") < 4 ? "获得同点数的牌" : "执行额外回合";
-						})
-						.forResult();
-					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
-					if (result.control === "获得同点数的牌") {
-						const available = Array.from(ui.cardPile.childNodes)
-							.concat(Array.from(ui.discardPile.childNodes))
-							.filter(card => get.itemtype(card) === "card" && nums.includes(get.number(card)));
-						if (available.length) await player.gain(available, "gain2");
-					} else if (result.control === "执行额外回合") {
+					if (player.isIn()) {
 						player.insertPhase("yzrmgsyuzhou");
 						game.log(player, "将于本回合结束后执行一个额外的回合");
 					}
