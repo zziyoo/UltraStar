@@ -93,7 +93,7 @@ export const skills = {
 		marktext: "☯",
 		intro: {
 			content(storage, player) {
-				return (storage ? "阴：你可以将X张牌当作无距离和次数限制的火【杀】使用，若此【杀】造成了伤害，你回复X点体力" : "阳：你可以失去X点体力（X为体力上限的一半，向下取整，且至多失去体力值至1），然后对一名其他角色造成1点火焰伤害") + "。当你造成火焰伤害后，此技能视为未发动过。";
+				return (storage ? "阴：你可以将X张牌当作无距离和次数限制且不计入次数的火【杀】使用，若此【杀】造成了伤害，你回复X点体力" : "阳：你可以失去X点体力（X为体力上限的一半，向下取整，且至多失去体力值至1），然后对一名其他角色造成1点火焰伤害") + "。当你造成火焰伤害后，此技能视为未发动过。";
 			},
 		},
 		enable: "phaseUse",
@@ -142,12 +142,12 @@ export const skills = {
 				player.setStorage("lyranjin_yin_using", true);
 				const result = await player
 					.chooseToUse()
-					.set("openskilldialog", `###燃烬###将${x}张牌当作无距离和次数限制的火【杀】使用`)
+					.set("openskilldialog", `###燃烬###将${x}张牌当作无距离和次数限制且不计入次数的火【杀】使用`)
 					.set("norestore", true)
 					.set("_backupevent", "lyranjin_backup")
 					.set("custom", { add: {}, replace: { window() {} } })
 					.backup("lyranjin_backup")
-					.set("addCount", true)
+					.set("addCount", false)
 					.forResult();
 				player.setStorage("lyranjin_yin_using", false);
 				if (result.bool) {
