@@ -249,7 +249,7 @@ eggs.catalog = {
 			title: "赛文还在追我tmd",
 			characters: ["赛文"],
 			triggerType: "useCard",
-			triggerDescription: "赛文使用牌指定其他存活角色时，有概率触发。",
+			triggerDescription: "同一次用牌中，冰斧连续嵌套判出至少两次红桃；从第二次起，每次连续红桃均触发。",
 			hint: "有一个红银巨人在追你？",
 			content: ["赛文还在追我tmd"],
 		},
@@ -420,6 +420,18 @@ eggs.markDiscovered = function (id) {
 	game.saveExtensionConfig("奥特之星", DISCOVERED_KEY, discovered);
 };
 
+const eggPlayAudio = audio => game.playAudio(`ext:奥特之星/assets/audio/easteregg/${audio}`);
+
+// 冰斧自身报告连续红桃；重复触发仍播放，不重复写入图鉴。
+eggs.sevenChase = function (target) {
+	if (!lib.config.extension_奥特之星_easterEgg_enabled || !target) return;
+	target.chat("赛文还在追我tmd");
+	eggPlayAudio("saiwen.mp3");
+	if (!eggs.getDiscovered().includes("ultraman_seven_chase")) {
+		eggs.markDiscovered("ultraman_seven_chase");
+	}
+};
+
 eggs.getEggCharacters = function (id) {
 	const map = game.getExtensionConfig("奥特之星", DISCOVERED_CHARACTERS_KEY);
 	const list = map?.[id];
@@ -440,7 +452,6 @@ eggs.init = function () {
 	if (_status.wmEasterEggHooked) return;
 	_status.wmEasterEggHooked = true;
 	lib._wmEasterEggs = eggs;
-	const eggPlayAudio = audio => game.playAudio(`ext:奥特之星/assets/audio/easteregg/${audio}`);
 	const eggMatchPlayer = (player, name) => {
 		if (!name) return true;
 		const names = lib.characterReplace?.[name] || [name];
@@ -492,14 +503,6 @@ eggs.init = function () {
 				if (egg.audio) eggPlayAudio(egg.audio);
 				eggs.markDiscovered(egg.id);
 				break;
-			}
-			if (eggMatchPlayer(this, "赛文")) {
-				const targets = event.targets?.filter(target => target !== this && target.isAlive());
-				if (targets?.length && Math.random() < 0.1) {
-					targets[0].chat("赛文还在追我tmd");
-					eggPlayAudio("saiwen.mp3");
-					eggs.markDiscovered("ultraman_seven_chase");
-				}
 			}
 		}
 		return event;

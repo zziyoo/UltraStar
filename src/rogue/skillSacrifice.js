@@ -21,7 +21,6 @@ import { closeScreen } from "./ui/common.js";
 import { showSkillSacrifice } from "./ui/skillSacrifice.js";
 
 /** 污染 / 虚无：作用落在别的角色身上的两条词缀，失去后要按「还有没有人带着」决定放不放开 */
-const WURAN_AFFIX = "abyss_wuran";
 const XUWU_AFFIX = "abyss_xuwu";
 
 /**
@@ -416,13 +415,10 @@ export function loseSkillsForBattle(player, ids) {
 }
 
 /**
- * 场上已经没人带着污染 / 虚无时，把这两条留在别处的持续状态放开。
- * 还有别的敌人带着同一条词缀时一动不动——那份状态是活的，放开等于替它免了效果。
+ * 污染按来源解除；虚无则仍在最后一个持有者失去词缀时解除。
  */
 export function releaseLostAffixEffects() {
-	if (!hasAffixHolder(WURAN_AFFIX)) {
-		releaseWuranLocks();
-	}
+	releaseWuranLocks();
 	if (!hasAffixHolder(XUWU_AFFIX)) {
 		releaseXuwuBlocks();
 	}

@@ -2615,10 +2615,9 @@ function makeAbyssPlayer(options) {
 		},
 		judge: () => ({ forResult: async () => ({ color: options.judgeColor ?? "black" }) }),
 		addGaintag: (card, tag) => {
-			if (card && typeof card.addGaintag === "function") {
-				card.addGaintag(tag);
-			}
+			if (card && typeof card.addGaintag === "function") card.addGaintag(tag);
 		},
+		removeGaintag: (tag, cards) => { for (const card of Array.isArray(cards) ? cards : [cards]) card?.removeGaintag(tag); },
 		insertPhase: skill => {
 			const phase = { skill, _noTurnOver: false, phaseList: null };
 			rec.insertPhase.push(phase);
@@ -2671,8 +2670,8 @@ check("深渊词缀池配置：池子项数、id 唯一、与技能定义和翻�
 	}
 	assert(abyssAffixes.abyssHelperSkills.abyss_xuwu_blocker.skillBlocker("any_skill", {}) === true,
 		"封印载体要把所有技能一律算作失效");
-	assertEqual(abyssAffixes.abyssHelperSkills.abyss_xuwu_blocker.skillBlocker("abyss_wuran_lock", {}), false,
-		"污染封牌载体是别人施加的状态载体，不该被虚无一起滤掉");
+	assertEqual(abyssAffixes.abyssHelperSkills.abyss_xuwu_blocker.skillBlocker("abyss_wuran_lock", {}), true,
+		"污染改为来源持有者的全局技后，虚无不再特判豁免");
 	assert(typeof abyssAffixes.abyssHelperSkills.abyss_xuwu_release.onremove === "function",
 		"解除载体要靠 removeSkill 时的 onremove 放人");
 	return `${ids.length} 个词缀 + 3 个载体，定义/文案/翻译三处对齐`;
@@ -2943,15 +2942,18 @@ await checkAsync("深渊·污染：玩家对持有者用牌后随机锁一张手
 	const hand = [played, spare];
 	const victim = makeAbyssPlayer({ rogueSide: 0, hand });
 	// 「对你使用牌」：这张牌的目标里得有词缀持有者自己
+	mockGame.players = [holder.player, victim.player];
 	const used = makeEvent("useCard", { player: victim.player, card: played, targets: [holder.player] });
 	assert(info.filter(used, holder.player, "useCardAfter"), "玩家用牌且手牌里有可锁的牌时应触发");
 	await info.content(abyssSkillEvent("useCardAfter", used), used, holder.player);
 	assertEqual(victim.rec.discard.length, 0, "污染只锁牌不弃牌");
 	// 刚使用的那张牌不算候选：手牌里可锁的只剩 spare，锁的必是它
-	assert(victim.player.abyssWuranLocked.includes(spare), "随机锁掉一张手牌");
-	assert(!victim.player.abyssWuranLocked.includes(played), "刚使用的那张牌不算候选");
+	assert(holder.player.abyssWuranLocked.some(item => item.card === spare && item.victim === victim.player), "随机锁掉一张手牌，记录在来源持有者身上");
+	assert(!holder.player.abyssWuranLocked.some(item => item.card === played), "刚使用的那张牌不算候选");
+	assertEqual(victim.player.abyssWuranLocked, undefined, "被污染者不保存封牌引用");
 	assert(spare.hasGaintag("abyss_wuran"), "被污染的牌面上有污染标记");
-	assertEqual(victim.rec.addSkill[0], "abyss_wuran_lock", "封牌载体挂在玩家自己身上（checkMod 只读执行者）");
+	assertEqual(victim.rec.addSkill.length, 0, "被污染者不获得封牌技能");
+	assertEqual(info.global, "abyss_wuran_lock", "来源持有者注册全局封牌 mod");
 
 	assertEqual(lock.mod.cardEnabled2(spare, victim.player, null, "unchanged"), false, "被污染的牌不能用");
 	assertEqual(lock.mod.cardRespondable(spare, victim.player, "unchanged"), false, "被污染的牌不能打出");
@@ -2964,6 +2966,7 @@ await checkAsync("深渊·污染：玩家对持有者用牌后随机锁一张手
 	const enemyUser = makeAbyssPlayer({ playerid: "enemy_user", rogueSide: 1 });
 	assert(!info.filter(makeEvent("useCard", { player: enemyUser.player, targets: [holder.player] }), holder.player, "useCardAfter"), "敌人用牌不受污染");
 	assert(!info.filter(makeEvent("useCard", { player: victim.player, card: played, targets: ["别人"] }), holder.player, "useCardAfter"), "目标不含持有者时不触发");
+	mockGame.players = [];
 	return "锁一张手牌（已用的牌除外）/ 使用·打出·弃置三处锁死 / 无牌可锁不触发";
 });
 
@@ -3072,170 +3075,78 @@ function makeEngineAbyssPlayer(options = {}) {
 	return { player, rec };
 }
 
-await checkAsync("深渊·虚无 × 污染：虚无屏蔽期间，污染封牌经本体 getModableSkills/checkMod 链仍然生效", async () => {
+await checkAsync("深渊·污染：来源独立，虚无无特赦，死亡或失去技能准确清除该来源的牌", async () => {
 	const xuwu = abyssAffixes.affix.abyss_xuwu;
 	const wuran = abyssAffixes.affix.abyss_wuran;
 	const savedSkills = new Map();
-	const register = {
-		...abyssAffixes.abyssHelperSkills,
-		abyss_wuran: wuran,
-		abyss_xuwu: xuwu,
+	const priorGlobal = lib.skill.global;
+	const register = { ...abyssAffixes.abyssHelperSkills, abyss_wuran: wuran, abyss_xuwu: xuwu,
 		test_normal_mod: { mod: { attackRange: () => 9 } },
 		test_normal_trigger: { trigger: { player: "phaseDraw" }, forced: true, async content() {} },
-		// 虚无不许被「整类豁免」削弱：持恒技、锁定技照旧封住
 		test_normal_persevere: { persevereSkill: true, mod: { attackRange: () => 7 } },
 		test_normal_locked: { locked: true, forced: true, trigger: { player: "phaseDraw" }, async content() {} },
 	};
-	for (const [id, info] of Object.entries(register)) {
-		savedSkills.set(id, lib.skill[id]);
-		lib.skill[id] = info;
-	}
-	const played = realCard("sha");
-	const spare = realCard("install");
-	const hand = [played, spare];
-	const victim = makeEngineAbyssPlayer({
-		playerid: "wuran_victim",
-		rogueSide: 0,
-		hand,
-		skills: ["test_normal_mod", "test_normal_trigger", "test_normal_persevere", "test_normal_locked"],
-	});
-	const holder = makeEngineAbyssPlayer({ playerid: "wuran_holder", skills: ["abyss_wuran", "abyss_xuwu"] });
-	const holder2 = makeEngineAbyssPlayer({ playerid: "wuran_holder2", skills: ["abyss_wuran"] });
-	const other = makeEngineAbyssPlayer({ playerid: "other_actor" });
-	mockGame.players = [victim.player, holder.player, holder2.player, other.player];
-	const canUse = card => mockGame.checkMod(card, victim.player, null, "unchanged", "cardEnabled2", victim.player);
-	const canRespond = card => mockGame.checkMod(card, victim.player, "unchanged", "cardRespondable", victim.player);
-	const canDiscard = card => mockGame.checkMod(card, victim.player, "phaseDiscard", "unchanged", "cardDiscardable", victim.player);
+	for (const [id, info] of Object.entries(register)) { savedSkills.set(id, lib.skill[id]); lib.skill[id] = info; }
+	// 本体 addSkillTrigger 将 info.global 加入 lib.skill.global，getModableSkills 在个人过滤之后拼上全局技能。
+	assertEqual(wuran.global, "abyss_wuran_lock", "来源的全局技声明");
+	lib.skill.global = [wuran.global];
+	const a = realCard("install"), b = realCard("tao"), played = realCard("sha");
+	const h1 = [played, a], h2 = [played, b];
+	const victim = makeEngineAbyssPlayer({ playerid: "p1", rogueSide: 0, hand: h1, skills: ["test_normal_mod", "test_normal_trigger", "test_normal_persevere", "test_normal_locked"] });
+	const otherVictim = makeEngineAbyssPlayer({ playerid: "p2", rogueSide: 0, hand: h2 });
+	const holder = makeEngineAbyssPlayer({ playerid: "source1", skills: ["abyss_wuran", "abyss_xuwu"] });
+	const holder2 = makeEngineAbyssPlayer({ playerid: "source2", skills: ["abyss_wuran"] });
+	mockGame.players = [victim.player, otherVictim.player, holder.player, holder2.player];
+	const use = (player, card) => mockGame.checkMod(card, player, null, "unchanged", "cardEnabled2", player);
+	const respond = (player, card) => mockGame.checkMod(card, player, "unchanged", "cardRespondable", player);
+	const discard = (player, card) => mockGame.checkMod(card, player, "phaseDiscard", "unchanged", "cardDiscardable", player);
+	const checkLocked = (player, card, yes) => { const expected = yes ? false : "unchanged"; assertEqual(use(player, card), expected, "使用限制"); assertEqual(respond(player, card), expected, "打出限制"); assertEqual(discard(player, card), expected, "弃置限制"); };
 	try {
-		// ① 只有污染：三处限制都要经过本体 checkMod 链生效
-		const used = makeEvent("useCard", { player: victim.player, card: played, targets: [holder.player] });
-		await wuran.content(abyssSkillEvent("useCardAfter", used), used, holder.player);
-		assert(victim.player.abyssWuranLocked.includes(spare), "污染锁住 spare");
-		assert(spare.hasGaintag("abyss_wuran"), "牌面有污染标签");
-		assert(victim.player.getModableSkills().includes("abyss_wuran_lock"), "封牌载体进入了本体的可 mod 技能表");
-		assertEqual(canUse(spare), false, "只有污染：本体链判定不能使用");
-		assertEqual(canRespond(spare), false, "只有污染：本体链判定不能打出");
-		assertEqual(canDiscard(spare), false, "只有污染：本体链判定不能自己弃置");
-		assertEqual(canUse(played), "unchanged", "没被污染的手牌照常可用");
-		assertEqual(mockGame.checkMod(spare, other.player, "phaseDiscard", "unchanged", "cardDiscardable", other.player), "unchanged",
-			"别的角色拆牌读的是执行者自己的技能，不受持牌者载体影响");
-
-		// ② 虚无触发：玩家的非实体牌伤害按住其所有技能
-		const hit = makeEvent("damage", { num: 1, card: virtualCard("sha"), source: victim.player });
-		assert(xuwu.filter(hit, holder.player, "damageEnd"), "虚无应对玩家的非实体牌伤害触发");
-		await xuwu.content(abyssSkillEvent("damageEnd", hit), hit, holder.player);
-		assertEqual(victim.player.storage.skill_blocker?.[0], "abyss_xuwu_blocker", "虚无按上屏蔽器");
-		assert(nativeSkillChain.blocked("test_normal_mod", victim.player), "虚无期间普通 mod 技失效");
-		assert(nativeSkillChain.blocked("test_normal_trigger", victim.player), "虚无期间普通触发技失效");
-		assert(nativeSkillChain.blocked("test_normal_persevere", victim.player), "持恒技照旧被封，虚无没有被整类豁免削弱");
-		assert(nativeSkillChain.blocked("test_normal_locked", victim.player), "锁定技照旧被封，虚无没有被整类豁免削弱");
-		assert(!nativeSkillChain.blocked("abyss_wuran_lock", victim.player), "污染载体不吃虚无屏蔽（精确豁免）");
-		assert(victim.player.getModableSkills().includes("abyss_wuran_lock"), "虚无期间载体仍在可 mod 技能表里");
-		assert(!victim.player.getModableSkills().includes("test_normal_mod"), "虚无期间普通 mod 技被滤出判定链");
-		assertEqual(canUse(spare), false, "虚无期间：污染牌仍不能使用");
-		assertEqual(canRespond(spare), false, "虚无期间：污染牌仍不能打出");
-		assertEqual(canDiscard(spare), false, "虚无期间：污染牌仍不能自己弃置");
-
-		// ③ 虚无期间再次污染：新牌立刻受限，旧牌不受影响，载体不重复注册
-		hand.splice(hand.indexOf(played), 1); // 用掉的牌离开手牌
-		const played2 = realCard("sha");
-		const fresh = realCard("tao");
-		hand.push(played2, fresh);
-		const used2 = makeEvent("useCard", { player: victim.player, card: played2, targets: [holder.player] });
-		await wuran.content(abyssSkillEvent("useCardAfter", used2), used2, holder.player);
-		assert(victim.player.abyssWuranLocked.includes(fresh), "虚无期间新污染照常落点");
-		assert(fresh.hasGaintag("abyss_wuran"), "新污染牌面也有标签");
-		for (const card of [spare, fresh]) {
-			assertEqual(canUse(card), false, "虚无期间新旧污染牌都不能使用");
-			assertEqual(canRespond(card), false, "虚无期间新旧污染牌都不能打出");
-			assertEqual(canDiscard(card), false, "虚无期间新旧污染牌都不能自己弃置");
-		}
-		assertEqual(victim.player.skills.filter(id => id === "abyss_wuran_lock").length, 1, "载体不重复注册");
-
-		// ④ 第二名污染持有者追加污染：引用累加不覆盖，载体仍只有一份
-		hand.splice(hand.indexOf(played2), 1);
-		const played3 = realCard("sha");
-		const fresh2 = realCard("tao");
-		hand.push(played3, fresh2);
-		const used3 = makeEvent("useCard", { player: victim.player, card: played3, targets: [holder2.player] });
-		await wuran.content(abyssSkillEvent("useCardAfter", used3), used3, holder2.player);
-		assert(victim.player.abyssWuranLocked.includes(fresh2), "第二名持有者也能追加污染");
-		assertEqual(victim.player.abyssWuranLocked.length, 3, "多条污染引用累加而不是互相覆盖");
-		assertEqual(victim.player.skills.filter(id => id === "abyss_wuran_lock").length, 1, "多持有者不重复注册载体");
-
-		// ⑤ 重复虚无：不叠屏蔽层、不重复挂解除宿主
-		const hit2 = makeEvent("damage", { num: 2, source: victim.player });
-		await xuwu.content(abyssSkillEvent("damageEnd", hit2), hit2, holder.player);
-		assertEqual(victim.player.storage.skill_blocker.length, 1, "重复虚无只保留一层屏蔽器");
+		const first = makeEvent("useCard", {player:victim.player, card:played, targets:[holder.player]});
+		await wuran.content(abyssSkillEvent("useCardAfter", first),first,holder.player);
+		assert(holder.player.abyssWuranLocked.some(item => item.card === a), "污染属于施加者");
+		assertEqual(victim.player.abyssWuranLocked, undefined, "被污染者没有状态记录");
+		assert(!victim.player.skills.includes("abyss_wuran_lock"), "被污染者没有个人封牌技能");
+		checkLocked(victim.player,a,true);
+		const hit = makeEvent("damage", {num:1,card:{name:"sha"},source:victim.player});
+		await xuwu.content(abyssSkillEvent("damageEnd",hit),hit,holder.player);
+		for(const id of ["test_normal_mod", "test_normal_trigger", "test_normal_persevere", "test_normal_locked", "abyss_wuran_lock"]) assert(nativeSkillChain.blocked(id,victim.player), `${id} 无特赦`);
+		assert(victim.player.getModableSkills().includes("abyss_wuran_lock"), "全局 mod 不经过个人技能屏蔽");
+		checkLocked(victim.player,a,true);
+		checkLocked(otherVictim.player,a,false); // 别人对被污染牌不受该 mod 限制
+		await xuwu.content(abyssSkillEvent("damageEnd",hit),hit,holder.player);
+		assertEqual(victim.player.storage.skill_blocker.length, 1, "重复虚无不叠层");
 		assertEqual(victim.rec.tempSkill.length, 1, "重复虚无不重复挂解除宿主");
-
-		// ⑥ 虚无期间第一次污染（此前没有载体）：addSkill 后要立刻走判定链
-		const latePlayed = realCard("sha");
-		const lateLocked = realCard("install");
-		const lateHand = [latePlayed, lateLocked];
-		const lateVictim = makeEngineAbyssPlayer({ playerid: "late_victim", rogueSide: 0, hand: lateHand, skills: ["test_normal_mod"] });
-		mockGame.players.push(lateVictim.player);
-		const lateHit = makeEvent("damage", { num: 1, source: lateVictim.player });
-		await xuwu.content(abyssSkillEvent("damageEnd", lateHit), lateHit, holder.player);
-		assert(nativeSkillChain.blocked("test_normal_mod", lateVictim.player), "先封住该玩家");
-		const lateUsed = makeEvent("useCard", { player: lateVictim.player, card: latePlayed, targets: [holder.player] });
-		await wuran.content(abyssSkillEvent("useCardAfter", lateUsed), lateUsed, holder.player);
-		assertEqual(mockGame.checkMod(lateLocked, lateVictim.player, null, "unchanged", "cardEnabled2", lateVictim.player), false,
-			"封技能期间新挂上的污染载体也立刻生效");
-
-		// ⑦ 本回合结束：虚无解除，其他技能恢复，污染继续生效
-		victim.player.removeSkill("abyss_xuwu_release", true); // 本体到点 removeSkill → onremove 放人
-		assertEqual(victim.player.storage.skill_blocker, undefined, "虚无解除后屏蔽器清空");
-		assert(!nativeSkillChain.blocked("test_normal_mod", victim.player), "普通技能恢复");
-		assert(victim.player.getModableSkills().includes("test_normal_mod"), "普通 mod 技回到判定链");
-		assert(victim.player.getModableSkills().includes("test_normal_persevere"), "持恒技在虚无结束后也恢复");
-		assert(!nativeSkillChain.blocked("test_normal_locked", victim.player), "锁定技在虚无结束后也恢复");
-		assertEqual(canUse(spare), false, "虚无结束后：旧污染牌仍不能使用");
-		assertEqual(canRespond(spare), false, "虚无结束后：旧污染牌仍不能打出");
-		assertEqual(canDiscard(spare), false, "虚无结束后：旧污染牌仍不能自己弃置");
-		assert(victim.player.abyssWuranLocked.includes(spare) && victim.player.abyssWuranLocked.includes(fresh) && victim.player.abyssWuranLocked.includes(fresh2),
-			"污染引用没有随虚无解除被清掉");
-		const clean = realCard("jiu");
-		hand.push(clean);
-		assertEqual(canUse(clean), "unchanged", "没被污染的新摸牌照常可用");
-
-		// ⑧ 多持有者只失去一个：清理机制不能替另一个持有者免掉污染
-		holder.player.removeSkill("abyss_wuran"); // 故意留着 abyss_xuwu，下一步验证「封着技能也能清理污染」
-		sacrifice.releaseLostAffixEffects();
-		assertEqual(victim.player.abyssWuranLocked.length, 3, "还有污染持有者时封牌引用一条都不放");
-		assert(victim.player.skills.includes("abyss_wuran_lock"), "还有污染持有者时载体留在身上");
-
-		// ⑨ 最后一名持有者也失去：releaseWuranLocks 清引用、摘标签、摘载体
+		victim.player.removeSkill("abyss_xuwu_release", true);
+		assert(!nativeSkillChain.blocked("test_normal_mod", victim.player), "回合结束，普通技能恢复");
+		assert(victim.player.getModableSkills().includes("test_normal_persevere"), "回合结束，持恒技恢复");
+		checkLocked(victim.player,a,true);
+		await xuwu.content(abyssSkillEvent("damageEnd",hit),hit,holder.player);
+		const second = makeEvent("useCard", {player:otherVictim.player,card:played,targets:[holder2.player]});
+		await wuran.content(abyssSkillEvent("useCardAfter",second),second,holder2.player);
+		checkLocked(otherVictim.player,b,true);
+		// 污染牌离开区域后，本体会清 gaintag，再回手也不应凭旧记录复活。
+		h1.splice(h1.indexOf(a),1); a.removeGaintag("abyss_wuran"); h1.push(a);
+		checkLocked(victim.player,a,false);
+		await wuran.content(abyssSkillEvent("useCardAfter",first),first,holder2.player);
+		checkLocked(victim.player,a,true);
+		assert(!holder.player.abyssWuranLocked.some(item=>item.card===a), "旧污染归属失效，不能妨碍新的来源");
+		// source1 死亡时只解除 source1 新施加的牌，不清 source2 的牌；被封印的玩家亦无需例外。
+		const c=realCard("jiu");h1.push(c);await wuran.content(abyssSkillEvent("useCardAfter",first),first,holder.player);
+		checkLocked(victim.player,c,true);
+		mockGame.players = mockGame.players.filter(p=>p!==holder.player);mockGame.dead=[holder.player];
+		assertEqual(wuran.subSkill.die.forceDie,true,"死亡清理在死后也能执行");
+		await wuran.subSkill.die.content({},null,holder.player);
+		assert(!c.hasGaintag("abyss_wuran"), "source1 阵亡立即去除其牌面标记");
+		checkLocked(victim.player,c,false);checkLocked(victim.player,a,true);checkLocked(otherVictim.player,b,true);
+		assert((victim.player.storage.skill_blocker??[]).includes("abyss_xuwu_blocker"),"去污染不误解虚无");
 		holder2.player.removeSkill("abyss_wuran");
+		wuran.onremove(holder2.player); // 直接失去技能的清理，无需依赖故人的心
 		sacrifice.releaseLostAffixEffects();
-		assertEqual(victim.player.abyssWuranLocked.length, 0, "无持有者后封牌引用清空");
-		for (const card of [spare, fresh, fresh2]) {
-			assert(!card.hasGaintag("abyss_wuran"), "无持有者后牌面污染标签摘掉");
-			assertEqual(canUse(card), "unchanged", "清理后手牌恢复可用");
-		}
-		assert(!victim.player.skills.includes("abyss_wuran_lock"), "无持有者后封牌载体摘掉");
-		// 此时 holder 还带着虚无：lateVictim 仍被封着，但它的污染载体也必须被清掉
-		assertEqual(lateVictim.player.abyssWuranLocked.length, 0, "虚无仍封着时，污染引用也照常清空");
-		assert(!lateLocked.hasGaintag("abyss_wuran"), "虚无仍封着时，牌面标签也照常摘掉");
-		assert(!lateVictim.player.skills.includes("abyss_wuran_lock"), "虚无仍封着时，封牌载体也照常摘掉（不能因屏蔽过滤漏清）");
-		assert((lateVictim.player.storage.skill_blocker ?? []).includes("abyss_xuwu_blocker"), "此时虚无屏蔽器仍在，清理没有误当成解封");
-
-		// ⑩ 虚无源最后失去：屏蔽器与解除宿主照旧被 releaseXuwuBlocks 收走
-		holder.player.removeSkill("abyss_xuwu");
-		sacrifice.releaseLostAffixEffects();
-		assertEqual(lateVictim.player.storage.skill_blocker, undefined, "虚无源失去后屏蔽器清空");
-		assert(!lateVictim.player.skills.includes("abyss_xuwu_release"), "解除宿主一并摘掉");
-		return "本体链三限制 / 虚无中新旧污染 / 重复虚无不叠层 / 回合结束恢复 / 多持有者清理";
-	} finally {
-		mockGame.players = [];
-		for (const [id, info] of savedSkills) {
-			if (info === undefined) {
-				delete lib.skill[id];
-			} else {
-				lib.skill[id] = info;
-			}
-		}
-	}
+		assert(!a.hasGaintag("abyss_wuran")&&!b.hasGaintag("abyss_wuran"),"来源失去技能时去除对应全部牌面标记");
+		checkLocked(victim.player,a,false);checkLocked(otherVictim.player,b,false);
+		return "全局调制链 / 多来源独立 / 转移重签 / 仍在虚无时死亡和失去清理";
+	} finally { mockGame.players=[];mockGame.dead=[];lib.skill.global=priorGlobal;for(const [id,info] of savedSkills){if(info===undefined)delete lib.skill[id];else lib.skill[id]=info;} }
 });
 
 await checkAsync("深渊·永恒：任意角色回合开始都补满体力，满血与阵亡不空转", async () => {
@@ -7487,42 +7398,24 @@ await checkAsync("故人的心：选择界面创建失败时按未发动继续�
 	}
 });
 
-check("故人的心：污染与虚无失去后放开它们留在玩家身上的封牌与屏蔽器（还有别人带着时不动）", () => {
-	lib.skill.abyss_wuran = {};
-	lib.skill.abyss_xuwu = {};
-	const card = { tag: true, hasGaintag: () => true, removeGaintag() { this.removed = true; } };
-	const me = makeFakeSkillPlayer(["abyss_wuran_lock", "abyss_xuwu_release"], { name: "玩家" });
-	me.storage.skill_blocker = ["abyss_xuwu_blocker", "abyss_xuwu_blocker"];
-	me.removeSkillBlocker = id => {
-		const index = me.storage.skill_blocker.indexOf(id);
-		if (index >= 0) {
-			me.storage.skill_blocker.splice(index, 1);
-		}
-		if (!me.storage.skill_blocker.length) {
-			delete me.storage.skill_blocker;
-		}
-	};
-	me.abyssWuranLocked = [card];
-	const holder = makeFakeSkillPlayer(["abyss_wuran", "abyss_xuwu"]);
-	mockGame.players = [me, holder];
+check("故人的心：污染按来源清理，虚无最后一名持有者失去才解封", () => {
+	lib.skill.abyss_wuran = {}; lib.skill.abyss_xuwu = {};
+	const card = { tag:true, hasGaintag(){return this.tag;}, removeGaintag(){this.tag=false;} };
+	const me=makeFakeSkillPlayer(["abyss_xuwu_release"], {name:"玩家"});
+	me.removeGaintag=(tag,cards)=>{for(const c of cards)c.removeGaintag(tag);};
+	me.storage.skill_blocker=["abyss_xuwu_blocker","abyss_xuwu_blocker"];
+	me.removeSkillBlocker=id=>{ const i=me.storage.skill_blocker.indexOf(id);if(i>=0)me.storage.skill_blocker.splice(i,1);if(!me.storage.skill_blocker.length)delete me.storage.skill_blocker;};
+	const holder=makeFakeSkillPlayer(["abyss_wuran","abyss_xuwu"]), other=makeFakeSkillPlayer(["abyss_wuran"]);
+	holder.abyssWuranLocked=[{victim:me,card}];mockGame.players=[me,holder,other];
 	try {
-		sacrifice.releaseLostAffixEffects();
-		assertEqual(JSON.stringify(me.storage.skill_blocker), JSON.stringify(["abyss_xuwu_blocker", "abyss_xuwu_blocker"]), "还有持有者时屏蔽器一层都不放");
-		assertEqual(me.abyssWuranLocked.length, 1, "封牌引用不动");
-		assertEqual(card.removed, undefined, "牌面标签也不摘");
-
-		holder.removeSkill("abyss_wuran");
-		holder.removeSkill("abyss_xuwu");
-		sacrifice.releaseLostAffixEffects();
-		assertEqual(me.storage.skill_blocker, undefined, "屏蔽器按层全部放开");
-		assertEqual(me.hasSkill("abyss_xuwu_release"), false, "解除宿主一并摘掉");
-		assertEqual(me.abyssWuranLocked.length, 0, "封牌引用清空");
-		assertEqual(card.removed, true, "牌面标签摘掉");
-		assertEqual(me.hasSkill("abyss_wuran_lock"), false, "封牌载体摘掉");
-		return "无持有者才放开：两层屏蔽器全解 + 封牌引用/标签/载体全清";
-	} finally {
-		mockGame.players = [];
-	}
+		sacrifice.releaseLostAffixEffects();assert(card.hasGaintag("abyss_wuran"),"活的来源继续污染");
+		holder.removeSkill("abyss_wuran");sacrifice.releaseLostAffixEffects();
+		assert(!card.hasGaintag("abyss_wuran"),"另一个污染来源仍在也要解除已失去来源的牌");
+		assertEqual(holder.abyssWuranLocked,undefined,"来源记录清除");
+		assertEqual(me.storage.skill_blocker.length,2,"虚无来源仍在，不能误解封");
+		holder.removeSkill("abyss_xuwu");sacrifice.releaseLostAffixEffects();assertEqual(me.storage.skill_blocker,undefined,"最后虚无来源失去，解除全部屏蔽");
+		return "每个污染来源独立；虚无维持原规则";
+	} finally {mockGame.players=[];}
 });
 
 await checkAsync("故人的心：任一侧没有可失去的技能就整件事跳过（不开界面、不报错）", async () => {

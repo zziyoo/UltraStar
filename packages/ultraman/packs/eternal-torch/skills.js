@@ -2297,7 +2297,13 @@ export const skills = {
 			const suit = result.suit;
 			const card = trigger.card;
 			if (suit === "heart") {
-				await player.useCard({ name: "sha", isCard: true }, target).set("addCount", false);
+				const parent = trigger.getParent?.("useCard", true);
+				const depth = parent?.swbingfuHeartOwner === player ? (parent.swbingfuHeartDepth ?? 0) : 0;
+				if (depth >= 1) lib._wmEasterEggs?.sevenChase?.(target);
+				await player.useCard({ name: "sha", isCard: true }, target)
+					.set("addCount", false)
+					.set("swbingfuHeartOwner", player)
+					.set("swbingfuHeartDepth", depth + 1);
 				game.log(player, "判定结果为" + get.translation(suit) + "，视为对" + get.translation(target) + "使用了一张普通【杀】");
 			} else if (suit === "diamond") {
 				player.setStorage("swbingfu_unrespondable", true);

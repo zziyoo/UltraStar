@@ -5,12 +5,11 @@
 //     所以本体自己的角色信息区就能列出它们，不必再造一遍；
 //   · 全部词缀（含污染的封牌载体 abyss_wuran_lock）带 persevereSkill: true——引擎的「持恒技」标记：
 //     技能详情面板显示「持恒技」分类，且不被本体白板（baiban）类失效效果封禁
-//     （fengyin 只封非锁定技，词缀全是锁定技本就豁免；虚无的 abyss_xuwu_blocker 封一切，不吃此标记，
-//     唯一豁免是污染留在持牌者身上的 abyss_wuran_lock——那是负面状态载体，不是玩家自己的技能）；
+//     （fengyin 只封非锁定技，词缀全是锁定技本就豁免；虚无的 abyss_xuwu_blocker 封一切，不吃此标记）；
 //   · abyss_affix 是纯粹的标记载体（不发效果），负责在敌人身边挂一个「深渊」徽记，
 //     与玩家的「强化」徽记同一套做法；徽记说明从 player.storage.abyss_affix 里的词缀 id 现查文案。
 //   · 另有三个「载体技能」（abyssHelperSkills）也不进随机池：abyss_xuwu_blocker 只被 addSkillBlocker
-//     按 id 引用、abyss_xuwu_release 是虚无的到期解除宿主、abyss_wuran_lock 由污染挂到**玩家**身上当封牌 mod 的宿主。
+//     按 id 引用、abyss_xuwu_release 是虚无的到期解除宿主、abyss_wuran_lock 由污染持有者注册为全局封牌 mod。
 //
 // 引擎契约（都读过源码核对，改动前请先确认）：
 //   · filter(event, player, triggername) 的 event 是**基事件**（damage / gain / useCard…）；
@@ -37,7 +36,7 @@
 //   · roundEnd / roundStart / phaseBegin / phaseEnd 是全局时机，只能写在 trigger.global 里，
 //     挂在 player 上永远不会响；phaseBegin 与 phaseEnd 都是**每个角色的回合**各响一次，
 //     回合对象本身可以拿来比身份（「本回合内」就是这么判的）；
-//   · 封住某张牌不让「使用 / 打出 / 弃置」要挂在**持牌者**的 mod 上（本体 checkMod 只看执行者的技能），
+//   · 封住某张牌不让「使用 / 打出 / 弃置」使用全局 mod（getModableSkills 在个人技能过滤之后追加全局技能），
 //     三个 mod 的入参个数还不一样：
 //       cardEnabled2(card, player, event, unchanged) —— 使用与打出都会先问它（只对实体牌问），
 //       cardRespondable(card, player, unchanged)     —— 没有 event 这一档，
@@ -62,7 +61,7 @@ const XUWU_BLOCKER_SKILL = "abyss_xuwu_blocker";
 /** 深渊·虚无的解除宿主 id：以临时技形式挂在**被封印的玩家**身上，到期 removeSkill 时靠 onremove 放开屏蔽器 */
 const XUWU_RELEASE_SKILL = "abyss_xuwu_release";
 
-/** 深渊·污染的封牌载体 id：要 addSkill 到被污染的玩家身上，本体的 checkMod 才读得到它的 mod */
+/** 深渊·污染的全局封牌 mod id：由词缀来源注册，而非赋予被污染者个人技能 */
 const WURAN_LOCK_SKILL = "abyss_wuran_lock";
 
 /** 被污染牌的牌面 gaintag：直接复用词缀 id，get.translation 会渲染出「深渊·污染」 */
@@ -78,7 +77,7 @@ export const affixText = {
 	abyss_liesha: { name: "深渊·猎杀", desc: "攻击范围无限，造成的伤害×2。" },
 	abyss_xuwu: { name: "深渊·虚无", desc: "受到玩家非实体牌造成的伤害后，本回合玩家的所有技能失效。" },
 	abyss_jingxiang: { name: "深渊·镜像", desc: "受到伤害后，对伤害来源造成等量的伤害。" },
-	abyss_wuran: { name: "深渊·污染", desc: "玩家对你使用牌后，随机令其一张手牌不能使用、打出或弃置。" },
+	abyss_wuran: { name: "深渊·污染", desc: "玩家对你使用牌后，随机令其一张手牌不能使用、打出或弃置。你阵亡或失去此技能时，解除由你施加的污染。" },
 	abyss_yongheng: { name: "深渊·永恒", desc: "任意角色回合开始时，恢复体力至上限。" },
 	abyss_fuchou: { name: "深渊·复仇", desc: "受到伤害后，本局游戏造成的伤害+1。" },
 };
@@ -98,9 +97,14 @@ function hasPhysicalCard(card) {
 	return Array.isArray(card.cards) && card.cards.some(item => get.itemtype(item) === "card");
 }
 
-/** 深渊·污染的封牌判据：只认引用；被污染的牌离开这名玩家的手牌/装备/判定区就不再算数 */
+/** 只认存活来源的引用及仍存在的牌面标签；牌移动后本体会自动移除标签。 */
 function isWuranLocked(player, card) {
-	return !!card && (player.abyssWuranLocked ?? []).includes(card);
+	if (!card?.hasGaintag?.(WURAN_GAINTAG)) return false;
+	return (game.players ?? []).some(holder =>
+		holder?.isAlive?.() !== false && (holder?.abyssWuranLocked ?? []).some(
+			item => item.victim === player && item.card === card
+		)
+	);
 }
 
 /** 从非空数组里等概率取一个（调用方自己保证长度，空数组给 undefined） */
@@ -108,26 +112,16 @@ function pickRandom(list) {
 	return list[Math.floor(Math.random() * list.length) % list.length];
 }
 
-/**
- * 深渊·污染的落地：引用记在该玩家的普通属性上（storage 在本体里要 JSON 广播，塞不进 Card 对象），
- * 再把封牌载体技能挂到该玩家身上——本体 checkMod 只读「执行动作的那个人」的技能，
- * 所以载体放在持有污染的敌人身上永远不会生效。
- * 同时在牌面挂「深渊·污染」gaintag（player.addGaintag 会记进录像）：非 eternal_ 的 gaintag
- * 在牌离开持有者区域时会被本体自动剥掉，被拆走或顺走后标签跟着消失；
- * 已经不在身上的旧污染牌，这里也顺手补摘一次以防漏网。
- */
-function lockWuranCard(player, card) {
-	const owned = player.getCards("h").concat(player.getEquips(), player.getCards("j"));
-	const previous = player.abyssWuranLocked ?? [];
-	const kept = previous.filter(item => owned.includes(item));
-	for (const item of previous) {
-		if (!kept.includes(item) && item.hasGaintag(WURAN_GAINTAG)) {
-			item.removeGaintag(WURAN_GAINTAG);
-		}
+/** 由污染来源而不是受害者保存引用。重新污染经移动的牌时，清掉旧来源的引用。 */
+function lockWuranCard(holder, victim, card) {
+	for (const source of [...(game.players ?? []), ...(game.dead ?? [])]) {
+		if (!source?.abyssWuranLocked) continue;
+		source.abyssWuranLocked = source.abyssWuranLocked.filter(
+			item => item.card !== card && item.card?.hasGaintag?.(WURAN_GAINTAG)
+		);
 	}
-	player.abyssWuranLocked = kept.concat(card);
-	player.addSkill(WURAN_LOCK_SKILL);
-	player.addGaintag(card, WURAN_GAINTAG);
+	(holder.abyssWuranLocked ??= []).push({ victim, card });
+	victim.addGaintag(card, WURAN_GAINTAG);
 }
 
 // ---------------------------------------------------------------- 九个词缀
@@ -225,10 +219,9 @@ export const affix = {
 	// 5. 深渊·虚无：受到玩家用「非实体牌」打来的伤害后，把那名玩家封到本回合结束——所有技能失效。
 	//    不再限制「本局一次」：这一回合里每挨一发都重新按住（已经按着就不重复计数）。
 	//    「所有技能失效」只能走本体的技能屏蔽器：本体每查一个技能都要过 filterTrigger → getSkills →
-	//    game.filterSkills → get.is.blocked，再挨个问注册表里的 skillBlocker；除污染载体外一律答「是」＝全部失效，
+	//    game.filterSkills → get.is.blocked，再挨个问注册表里的 skillBlocker；一律答「是」＝全部失效，
 	//    连还没响的触发技一起压住（disableSkill 必须点名技能 id，做不到「所有」）。
-	//    污染的封牌载体 abyss_wuran_lock 不能跟着失效：它若被 getSkills 滤掉，getModableSkills 就读不到它的
-	//    mod，牌面污染标签还在、封牌效果却全没了（虚无 × 污染的那个 Bug）。
+	//    污染由来源注册全局 mod，不依赖被封印者的个人技能，也不再需要特殊豁免。
 	//    解除挂在**被封印玩家自己**的临时技上：addTempSkill 到点会 removeSkill，而 removeSkill 才走 onremove。
 	//    千万别挂在词缀持有者身上——本体的死亡流程只摘临时技（content.js:11668），永久技不会被移除，
 	//    持有者先死的话它的触发与 onremove 都不会响，玩家就被永久缴械了。
@@ -286,7 +279,7 @@ export const affix = {
 	},
 	// 7. 深渊·污染：玩家**对词缀持有者**使用牌后，随机把其（出牌者本人的）一张**还没被污染**的手牌「污染」——
 	//    它从此不能用、不能打出、也不能自己弃置，但可以被别人拆走或顺走
-	//    （封牌 mod 只挂在被污染的玩家身上：自己弃牌走 cardDiscardable 会被拦，
+	//    （全局封牌 mod 按来源及被污染者匹配：自己弃牌走 cardDiscardable 会被拦，
 	//    别人弃置走 canBeDiscarded / 执行者自己的技能，不受影响）。
 	//    「对你使用」按 event.targets 里有没有持有者本人判：单体、多体（南蛮/万箭）、延时锦囊都算，
 	//    无中生有这类无目标或只指自己的牌不算。
@@ -294,6 +287,24 @@ export const affix = {
 	//    悬停牌面还会多一行「此牌标签：深渊·污染」。
 	abyss_wuran: {
 		trigger: { global: "useCardAfter" },
+		global: WURAN_LOCK_SKILL,
+		group: "abyss_wuran_die",
+		onremove(player) {
+			releaseWuranLocks(player);
+		},
+		subSkill: {
+			die: {
+				trigger: { player: "die" },
+				forceDie: true,
+				forced: true,
+				silent: true,
+				popup: false,
+				charlotte: true,
+				async content(event, trigger, player) {
+					releaseWuranLocks(player);
+				},
+			},
+		},
 		forced: true,
 		persevereSkill: true,
 		popup: false,
@@ -313,11 +324,11 @@ export const affix = {
 			const victim = trigger.player;
 			// 刚打出的那张牌此刻可能还挂在结算区，保险起见从「手牌」里排除掉
 			const hand = victim.getCards("h").filter(card => card !== trigger.card && !isWuranLocked(victim, card));
-			if (!hand.length) {
+			if (!hand.length || player.isAlive?.() === false) {
 				return;
 			}
 			game.log(player, "污染了", victim, "的一张手牌");
-			lockWuranCard(victim, pickRandom(hand));
+			lockWuranCard(player, victim, pickRandom(hand));
 		},
 	},
 	// 8. 深渊·永恒：**任意角色**回合开始时恢复体力至上限（不再是每轮一次，也不只在自己的回合）。
@@ -383,20 +394,24 @@ export function hasAffixHolder(id) {
 	return false;
 }
 
-/** 污染被全部摘掉后：解开所有玩家身上的封牌引用、牌面标签与载体技能 */
-export function releaseWuranLocks() {
-	for (const player of game.players ?? []) {
-		if (!player) {
-			continue;
+/** 解除指定来源的污染；不指定来源时，只清理死亡或失去词缀的来源。 */
+export function releaseWuranLocks(holder) {
+	if (!holder) {
+		const living = game.players ?? [];
+		for (const source of new Set([...living, ...(game.dead ?? [])])) {
+			if (source?.abyssWuranLocked && (
+				!living.includes(source) || source.isAlive?.() === false ||
+				(typeof source.getSkills === "function" && !source.getSkills(null, false, false).includes("abyss_wuran"))
+			)) releaseWuranLocks(source);
 		}
-		for (const card of Array.isArray(player.abyssWuranLocked) ? player.abyssWuranLocked : []) {
-			if (typeof card?.hasGaintag === "function" && card.hasGaintag(WURAN_GAINTAG)) {
-				card.removeGaintag(WURAN_GAINTAG);
-			}
-		}
-		player.abyssWuranLocked = [];
-		if (typeof player.getSkills === "function" && player.getSkills().includes(WURAN_LOCK_SKILL)) {
-			player.removeSkill(WURAN_LOCK_SKILL, true);
+		return;
+	}
+	const records = holder.abyssWuranLocked ?? [];
+	delete holder.abyssWuranLocked;
+	for (const { victim, card } of records) {
+		if (card?.hasGaintag?.(WURAN_GAINTAG) && !isWuranLocked(victim, card)) {
+			if (typeof victim?.removeGaintag === "function") victim.removeGaintag(WURAN_GAINTAG, [card]);
+			else card.removeGaintag(WURAN_GAINTAG);
 		}
 	}
 }
@@ -419,26 +434,18 @@ export function releaseXuwuBlocks() {
 // ---------------------------------------------------------------- 载体技能（都不进随机池）
 
 /**
- * 词缀自己用的三个载体，随模式注册但不可能被随机发到敌人身上：
- *   · abyss_xuwu_blocker 只被 `player.addSkillBlocker(载体id)` 按名字引用，永远不 addSkill——
- *     本体 get.is.blocked 会挨个问注册表里的 skillBlocker，这里除污染载体外一律回答「是」，
- *     就等于把那名角色「所有技能」按住（装备技能在本体 filterSkills 里算 exclude，不在其列）；
- *     abyss_wuran_lock 必须豁免：它在 getSkills 阶段就被过滤掉的话，getModableSkills 读不到它的 mod，
- *     「被污染的牌不能使用/打出/弃置」会整条失效——不能靠重复 addSkill 或摘屏蔽器绕开；
- *   · abyss_xuwu_release 以临时技形式挂在被封印的玩家身上，只借它的 onremove 到点放人；
- *   · abyss_wuran_lock 由污染挂到**玩家**身上：本体 checkMod 只读执行动作那个人自己的技能，
- *     所以封牌的 mod 必须住在持牌者身上，放在敌人身上是死技能。
+ * 词缀自己用的三个载体，随模式注册但不进入随机池：
+ *   · abyss_xuwu_blocker 按名字注册屏蔽器，不再对任何个人技能特殊豁免；
+ *   · abyss_xuwu_release 挂在被封印者身上，到期移除屏蔽器；
+ *   · abyss_wuran_lock 是污染来源注册的全局 mod，只限制该来源污染的牌。
  */
 export const abyssHelperSkills = {
 	abyss_xuwu_blocker: {
 		forced: true,
 		popup: false,
 		nopop: true,
-		// 其余技能一律封住（含持恒技 / 锁定技 / 触发技）；只豁免污染留在持牌者身上的封牌载体：
-		// 它是别的角色施加的负面状态，不是玩家自己的技能，跟着一起被 filterSkills 滤掉
-		// 就会出现「牌面还有污染标记、封牌 mod 却不再参与判定」。
-		skillBlocker(skill) {
-			return skill !== WURAN_LOCK_SKILL;
+		skillBlocker() {
+			return true;
 		},
 	},
 	// 只当「本回合结束就解除」的到期宿主：本体到点 removeSkill，onremove 里放掉屏蔽器。
