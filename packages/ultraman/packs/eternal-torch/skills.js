@@ -4394,6 +4394,10 @@ export const skills = {
 					lib.skill.yzrmgsyuzhou.refreshYuMark(player);
 					await player.draw();
 					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou") || !player.countCards("he")) return;
+					// 以高斯为观察者的本体已知牌接口，也涵盖明置牌和合法的手牌查看。
+					// 不直接读取其他角色的手牌，更不把敌方已知牌当作协助资源。
+					const allyKnown = game.players.filter(ally => ally !== player && ally.isIn() && get.attitude(player, ally) > 0)
+						.flatMap(ally => (ally.getKnownCards?.(player) ?? []).map(card => ({ ally, card })));
 					const result = await player
 						.chooseCard({
 							position: "he",
@@ -4411,7 +4415,9 @@ export const skills = {
 							const use = inHand && player.hasUseTarget(card) ? Math.max(0, player.getUseValue(card)) : 0;
 							const value = Math.max(0, Math.min(12, get.value(card, player) || 0));
 							const fresh = !lib.skill.yzrmgsyuzhou.getUsedNumbers(player).includes(number);
-							return (partners.length ? (inHand ? 30 : 18) + (fresh ? 16 : 0) : 0) + (partners.some(canPlay) ? 8 : 0) + (inHand && !use ? 8 : 0) - Math.min(8, use) - value / 2;
+							const allyPartners = Number.isFinite(number) ? allyKnown.filter(other => get.number(other.card, false) === number) : [];
+							const allyBonus = allyPartners.length ? 16 + (fresh ? 8 : 0) + (allyPartners.some(({ ally, card }) => ally.hasUseTarget(card)) ? 6 : 0) : 0;
+							return (partners.length ? (inHand ? 30 : 18) + (fresh ? 16 : 0) : 0) + (partners.some(canPlay) ? 8 : 0) + allyBonus + (inHand && !use ? 8 : 0) - Math.min(8, use) - value / 2;
 						})
 						.forResult();
 					if (!result.bool || !result.cards?.length || !player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
@@ -4433,7 +4439,7 @@ export const skills = {
 						const cards = player.getExpansions("yzrmgsyuzhou_yu");
 						if (cards.length) dialog.addAuto(cards);
 						const used = storage?.round === game.roundNumber && Array.isArray(storage.numbers) ? storage.numbers : lib.skill.yzrmgsyuzhou.getUsedNumbers(player);
-						dialog.addText("本轮已触发：" + (used.length ? used.join("，") + "点" : "无"));
+						dialog.addText("本轮已触发：" + (used.length ? used.map(number => ({1: "A", 11: "J", 12: "Q", 13: "K"})[number] ?? number).join("，") + "点" : "无"));
 					},
 				},
 			},

@@ -1178,6 +1178,13 @@ await check("宇宙：每轮每点一次额外回合，仍可收牌并以新点�
 	equal(skills.yzrmgsyuzhou.getUsedNumbers(player).length,0,"新轮重置历史");
 	await trigger(3);equal(player.insertCalls.length,3,"3点下一轮可重新追加");
 });
+await check("宇宙：标记点数使用扑克牌面字符", async () => {
+	resetBoard(); const player=makePlayer(); const text=[];
+	const numbers=[1,2,10,11,12,13];
+	skills.yzrmgsyuzhou.subSkill.yu.intro.mark({addAuto(){},addText(v){text.push(v);}}, {round:game.roundNumber,numbers}, player);
+	equal(text[0],"本轮已触发：A，2，10，J，Q，K点","按实际牌面展示");
+	equal(numbers.join(","),"1,2,10,11,12,13","不改变内部数值");
+});
 await check("宇宙：嵌套获得时已预留新点数，不重复安排额外回合", async () => {
 	resetBoard();const player=makePlayer();game.players=[player];
 	const gain=skills.yzrmgsyuzhou.subSkill.gain;
@@ -1203,6 +1210,23 @@ await check("宇宙：AI 优先本轮尚未兑现的同点组合", async () => {
 	player.getHistory("custom").push({yzrmgsyuzhouNumbers:[3]});
 	await skills.yzrmgsyuzhou.subSkill.place.content({}, {player}, player);
 	assert(player.expansions.includes(cards[2]),"优先未兑现的4点且难使用的闪");
+});
+await check("宇宙：AI 参考可见的队友手牌，不查看暗牌或敌方已知牌", async () => {
+	resetBoard();
+	const a=makeCard("shan","spade",3), b=makeCard("sha","club",4), c=makeCard("sha","heart",5);
+	a.aiUsable=false;a.aiValue=7;b.aiValue=1;c.aiValue=1;
+	const player=makePlayer({side:true,hand:[a,b,c],aiChoose:true});
+	const visible=makeCard("shunshou","diamond",3);
+	const hidden=makeCard("sha","club",4);
+	const ally=makePlayer({side:true,hand:[visible,hidden]});
+	let queried=0;ally.getKnownCards=viewer=>{assert(viewer===player,"以高斯的视角查询");queried++;return [visible];};
+	ally.getCards=()=>{throw new Error("AI 不能直接读取队友暗牌");};
+	const enemy=makePlayer({side:false,hand:[makeCard("sha","heart",5)]});
+	enemy.getKnownCards=()=>{throw new Error("不将敌方手牌当作配对");};
+	game.players=[player,ally,enemy];
+	await skills.yzrmgsyuzhou.subSkill.place.content({}, {player}, player);
+	assert(queried>0&&player.expansions.includes(a),"可见队友3点让高价值难用牌优先置宇");
+	assert(player.hand.includes(b)&&player.hand.includes(c),"暗牌及敌方牌不提高对应点数");
 });
 await check("未来：loseAsync 子事件不先拿牌，汇总后按实体去重", async () => {
 	resetBoard();
