@@ -1,5 +1,4 @@
 import { lib, game, ui, get, ai, _status } from "../../../../noname.js";
-
 export const skills = {
 	myjuesheng: {
 		audio: ["ext:奥特之星/assets/audio/juesheng"],

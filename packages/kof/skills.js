@@ -1,5 +1,4 @@
 import { lib, game, ui, get, ai, _status } from "../../../../noname.js";
-
 export const skills = {
 	ignzshenji: {
 		audio: ["ext:奥特之星/assets/audio/ignz1", "ext:奥特之星/assets/audio/ignz2", "ext:奥特之星/assets/audio/ignz3", "ext:奥特之星/assets/audio/ignz4", "ext:奥特之星/assets/audio/ignz5", "ext:奥特之星/assets/audio/ignz6", "ext:奥特之星/assets/audio/ignz7", "ext:奥特之星/assets/audio/ignz8"],

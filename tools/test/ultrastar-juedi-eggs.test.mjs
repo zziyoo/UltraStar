@@ -46,6 +46,8 @@ for (const end of ["第三个回合结束", "杰克阵亡", "失去主技能"]) 
 		const owner = fighter(), target = fighter(), other = fighter();
 		game.players = [owner, target, other];
 		await jack.content({}, null, owner);
+		let pauses = 0;
+		game.jkjuedi_audio = { ended: false, currentTime: 12, pause() { pauses++; } };
 		assert.equal(target.canUse({}), false);
 		assert.equal(target.canUse({ charlotte: true }), true);
 		game.players.pop();
@@ -65,6 +67,10 @@ for (const end of ["第三个回合结束", "杰克阵亡", "失去主技能"]) 
 		assert.equal(owner.getStorage("jkjuedi_active", 0), 0);
 		assert.ok(target.canUse({}));
 		assert.ok(other.canUse({}));
+		const time = game.jkjuedi_audio.currentTime;
+		delete game.jkjuedi_audio;
+		assert.equal(pauses, 0, "绝地结束不应停止音乐");
+		assert.equal(time, 12, "绝地结束不应重置音乐播放进度");
 	});
 }
 

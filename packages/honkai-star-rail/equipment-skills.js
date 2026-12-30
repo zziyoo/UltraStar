@@ -1,5 +1,4 @@
 import { lib, game, get, _status } from "../../../../noname.js";
-
 export function registerEquipmentSkills() {
 	lib.skill.lybsq_skill = {
 		equipSkill: true,

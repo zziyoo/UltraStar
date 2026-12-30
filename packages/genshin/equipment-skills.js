@@ -1,5 +1,4 @@
 import { lib, game, get, _status } from "../../../../noname.js";
-
 export function registerEquipmentSkills() {
 	lib.skill.wslydd_skill = {
 		trigger: { source: "damageBegin1" },
@@ -132,7 +131,6 @@ export function registerEquipmentSkills() {
 			if (_status.currentPhase !== player || !event.card) return false;
 			const phase = event.getParent("phaseUse", true);
 			if (!phase || phase.player !== player) return false;
-			// 同一回合的多个出牌阶段分别计数，截止当前用牌事件。
 			const count = player.getHistory("useCard", evt => evt.getParent("phaseUse", true) === phase, event).length;
 			return count > 0 && count % 3 === 0;
 		},

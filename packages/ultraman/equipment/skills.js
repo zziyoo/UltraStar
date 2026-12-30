@@ -1,42 +1,49 @@
 import { lib, game, get, _status } from "../../../../../noname.js";
-
-function getCloak(player) {
-	for (let i = 1; i <= 6; i++) {
-		const card = player.getEquip("atpf" + i);
-		if (card) return card;
-	}
-}
-
-function cloakChoices(event, player) {
-	return ["sha", "shan"].filter(name => {
-		const card = { name, isCard: true };
-		if (!event.filterCard?.(card, player, event)) return false;
-		return event.name !== "chooseToRespond" || lib.filter.cardRespondable?.(card, player, event) !== false;
-	});
-}
-
 export function registerEquipmentSkills() {
 	lib.skill.atpf_skill = {
 		equipSkill: true,
 		trigger: { player: ["chooseToRespondBegin", "chooseToUseBegin"] },
 		filter(event, player) {
 			if (event.responded || event.atpf_skill || player === _status.currentPhase) return false;
-			return !!getCloak(player) && cloakChoices(event, player).length > 0;
+			let cloak;
+			for (let i = 1; i <= 6; i++) {
+				cloak = player.getEquip("atpf" + i);
+				if (cloak) break;
+			}
+			if (!cloak) return false;
+			return ["sha", "shan"].filter(name => {
+				const card = { name, isCard: true };
+				if (!event.filterCard?.(card, player, event)) return false;
+				return event.name !== "chooseToRespond" || lib.filter.cardRespondable?.(card, player, event) !== false;
+			}).length > 0;
 		},
 		check(event, player) {
 			if (!event.ai) return true;
 			const tmp = _status.event;
 			_status.event = event;
 			try {
-				return cloakChoices(event, player).some(name => event.ai({ name, isCard: true }, player, event) > 0);
+				const choices = ["sha", "shan"].filter(name => {
+					const card = { name, isCard: true };
+					if (!event.filterCard?.(card, player, event)) return false;
+					return event.name !== "chooseToRespond" || lib.filter.cardRespondable?.(card, player, event) !== false;
+				});
+				return choices.some(name => event.ai({ name, isCard: true }, player, event) > 0);
 			} finally {
 				_status.event = tmp;
 			}
 		},
 		async content(event, trigger, player) {
-			const cloak = getCloak(player);
+			let cloak;
+			for (let i = 1; i <= 6; i++) {
+				cloak = player.getEquip("atpf" + i);
+				if (cloak) break;
+			}
 			if (!cloak) return;
-			const choices = cloakChoices(trigger, player);
+			const choices = ["sha", "shan"].filter(name => {
+				const card = { name, isCard: true };
+				if (!trigger.filterCard?.(card, player, trigger)) return false;
+				return trigger.name !== "chooseToRespond" || lib.filter.cardRespondable?.(card, player, trigger) !== false;
+			});
 			if (!choices.length) return;
 			let name = choices[0];
 			if (choices.length > 1) {
@@ -51,9 +58,7 @@ export function registerEquipmentSkills() {
 			judge.judge2 = result => result.bool;
 			const result = await judge.forResult();
 			if (!(result?.judge > 0)) return;
-
 			if (trigger.name === "chooseToUse" && name === "sha") {
-				// 只替换选牌部分，沿用原事件的目标限制、数量与距离规则。
 				trigger.untrigger("currentOnly");
 				trigger.set("_backupevent", "atpf_skill_sha");
 				trigger.backup("atpf_skill_sha");
@@ -128,7 +133,6 @@ export function registerEquipmentSkills() {
 			if (card && get.type(card) === "delay") {
 				if (get.attitude(player, target) > 0) return true;
 			}
-			// 实际被终止的是判定的直接父事件。
 			const parent = event.getParent(1, true);
 			return !!parent?.player && parent.player !== target && parent.name !== "useCard";
 		},
@@ -155,12 +159,8 @@ export function registerEquipmentSkills() {
 			}
 		},
 	};
-
-
-
 	lib.translate.atpf_skill = "奥特披风";
 	lib.translate.sgb_skill = "神光棒";
 	lib.translate.hasgb_skill = "黑暗神光棒";
 	lib.translate.atyl_skill = "奥特哑铃";
-
 }

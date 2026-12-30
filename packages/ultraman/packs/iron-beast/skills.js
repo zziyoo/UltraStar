@@ -1,5 +1,4 @@
 import { lib, game, ui, get, ai, _status } from "../../../../../../noname.js";
-
 export const skills = {
 	gozkluyou: {
 		group: ["gozkluyou_record", "gozkluyou_gain"],

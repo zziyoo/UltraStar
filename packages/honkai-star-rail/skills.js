@@ -1,42 +1,16 @@
 import { lib, game, ui, get, ai, _status } from "../../../../noname.js";
-
 function isStarRailSummon(player) {
 	return player._trueMe && (["死龙", "小伊卡"].includes(player.name) || player.storage?.sl_resting != null || player.storage?.xyka_resting != null);
 }
-
 function checkSummonDeath(event, player) {
 	if (_status.over || event.reserveOut || event.noDieAfter || !player.isDead() || get.mode() !== "doudizhu") return;
 	const summon = game.players.find(isStarRailSummon);
 	if (summon) checkSummonResult(summon._trueMe);
 }
-
 function registerSummonCheck() {
 	const hooks = lib.hooks?.checkDie;
 	if (get.mode() === "doudizhu" && hooks && !hooks.includes(checkSummonDeath)) hooks.push(checkSummonDeath);
 }
-
-async function returnSummon(summon, key) {
-	game.broadcastAll((current, flag) => {
-		current.storage[flag] = false;
-		current.classList.remove("out");
-	}, summon, key);
-	if (summon.maxHp <= 0) await summon.gainMaxHp(1 - summon.maxHp);
-	if (summon.hp < summon.maxHp) await summon.recover({ num: summon.maxHp - summon.hp, nosource: true, nocard: true });
-	summon.update();
-}
-
-function isSummonEnemy(player, target) {
-	const owner = player._trueMe;
-	if (!owner || !target || target === player || target === owner || !target.isIn()) return false;
-	if (get.mode() === "doudizhu" && target.identity === owner.identity) return false;
-	return get.attitude(owner, target) < 0;
-}
-
-function summonDamageAI(target) {
-	const player = get.player();
-	return isSummonEnemy(player, target) ? get.damageEffect(target, player, player) : 0;
-}
-
 function checkSummonResult(owner, removed = false) {
 	if (_status.over) return;
 	const mode = get.mode();
@@ -70,7 +44,6 @@ function checkSummonResult(owner, removed = false) {
 	}
 	if (removed && typeof game.checkResult === "function") game.checkResult();
 }
-
 export const skills = {
 	lyshishang: {
 		audio: ["ext:奥特之星/assets/audio/shishang"],
@@ -1367,7 +1340,13 @@ export const skills = {
 					if (silong.storage.sl_resting) {
 						game.playSkillBgm("fuxiao");
 						player.$skill("拥抱新生吧，玻吕刻斯", "thunder", "fire");
-						await returnSummon(silong, "sl_resting");
+						game.broadcastAll((current, flag) => {
+							current.storage[flag] = false;
+							current.classList.remove("out");
+						}, silong, "sl_resting");
+						if (silong.maxHp <= 0) await silong.gainMaxHp(1 - silong.maxHp);
+						if (silong.hp < silong.maxHp) await silong.recover({ num: silong.maxHp - silong.hp, nosource: true, nocard: true });
+						silong.update();
 						player.removeMark("xdanchao_xinrui", player.countMark("xdanchao_xinrui"));
 						game.log(player, "令死龙结束了休整状态，回复至满体力");
 						await silong.addSkills("slcontrol");
@@ -1510,7 +1489,13 @@ export const skills = {
 	},
 	slyanxi: {
 		enable: "phaseUse",
-		ai2: summonDamageAI,
+		ai2(target) {
+			const player = get.player();
+			const owner = player._trueMe;
+			if (!owner || !target || target === player || target === owner || !target.isIn()) return 0;
+			if (get.mode() === "doudizhu" && target.identity === owner.identity) return 0;
+			return get.attitude(owner, target) < 0 ? get.damageEffect(target, player, player) : 0;
+		},
 		usable: 4,
 		filter(event, player) {
 			return player.name === "死龙" && game.players.includes(player) && player.isIn() && !player.storage.sl_resting;
@@ -1534,7 +1519,10 @@ export const skills = {
 			order: 11,
 			result: {
 				target(player, target) {
-					return isSummonEnemy(player, target) ? -1 : 0;
+					const owner = player._trueMe;
+					if (!owner || !target || target === player || target === owner || !target.isIn()) return 0;
+					if (get.mode() === "doudizhu" && target.identity === owner.identity) return 0;
+					return get.attitude(owner, target) < 0 ? -1 : 0;
 				},
 			},
 		},
@@ -1662,7 +1650,13 @@ export const skills = {
 					return event.player === player;
 				},
 				async content(event, trigger, player) {
-					await returnSummon(player, "sl_resting");
+					game.broadcastAll((current, flag) => {
+						current.storage[flag] = false;
+						current.classList.remove("out");
+					}, player, "sl_resting");
+					if (player.maxHp <= 0) await player.gainMaxHp(1 - player.maxHp);
+					if (player.hp < player.maxHp) await player.recover({ num: player.maxHp - player.hp, nosource: true, nocard: true });
+					player.update();
 					game.log(player, "结束了休整状态，回复至满体力");
 				},
 			},
@@ -2085,7 +2079,13 @@ export const skills = {
 				async content(event, trigger, player) {
 					const ika = game.players.find(current => current.name === "小伊卡" && current._trueMe === player);
 					if (!ika || !ika.storage.xyka_resting) return;
-					await returnSummon(ika, "xyka_resting");
+					game.broadcastAll((current, flag) => {
+						current.storage[flag] = false;
+						current.classList.remove("out");
+					}, ika, "xyka_resting");
+					if (ika.maxHp <= 0) await ika.gainMaxHp(1 - ika.maxHp);
+					if (ika.hp < ika.maxHp) await ika.recover({ num: ika.maxHp - ika.hp, nosource: true, nocard: true });
+					ika.update();
 					game.log(ika, "结束了休整状态");
 				},
 			},
@@ -2290,7 +2290,13 @@ export const skills = {
 		ai: { threaten: 2 },
 	},
 	xykapoai: {
-		ai2: summonDamageAI,
+		ai2(target) {
+			const player = get.player();
+			const owner = player._trueMe;
+			if (!owner || !target || target === player || target === owner || !target.isIn()) return 0;
+			if (get.mode() === "doudizhu" && target.identity === owner.identity) return 0;
+			return get.attitude(owner, target) < 0 ? get.damageEffect(target, player, player) : 0;
+		},
 		multitarget: true,
 		async content(event, trigger, player) {
 			const owner = player._trueMe;

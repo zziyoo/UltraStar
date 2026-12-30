@@ -1,22 +1,4 @@
 import { lib, game, ui, get, ai, _status } from "../../../../../../noname.js";
-
-function endJuedi(player) {
-	if (!player.getStorage("jkjuedi_active", 0)) return;
-	player.setStorage("jkjuedi_active", 0);
-	const targets = player.getStorage("jkjuedi_targets", []);
-	delete player.storage.jkjuedi_targets;
-	for (const target of targets) {
-		if (!game.players.some(other => other.getStorage("jkjuedi_targets", []).includes(target))) {
-			target.removeSkill("jkjuedi_disabled");
-		}
-	}
-	if (game.jkjuedi_audio && !game.jkjuedi_audio.ended) {
-		game.jkjuedi_audio.pause();
-		game.jkjuedi_audio.currentTime = 0;
-	}
-	game.log(player, "的【绝地】效果结束");
-}
-
 export const skills = {
 	nkssjicheng: {
 		trigger: { source: "damageAfter", player: "phaseUseBegin" },
@@ -1001,7 +983,18 @@ export const skills = {
 				}
 			},
 		},
-		onremove: endJuedi,
+		onremove(player) {
+			if (!player.getStorage("jkjuedi_active", 0)) return;
+			player.setStorage("jkjuedi_active", 0);
+			const targets = player.getStorage("jkjuedi_targets", []);
+			delete player.storage.jkjuedi_targets;
+			for (const target of targets) {
+				if (!game.players.some(other => other.getStorage("jkjuedi_targets", []).includes(target))) {
+					target.removeSkill("jkjuedi_disabled");
+				}
+			}
+			game.log(player, "的【绝地】效果结束");
+		},
 		group: ["jkjuedi_skipJudge", "jkjuedi_skipDiscard", "jkjuedi_phaseEnd", "jkjuedi_die"],
 		subSkill: {
 			skipJudge: {
@@ -1033,7 +1026,18 @@ export const skills = {
 				async content(event, trigger, player) {
 					const remaining = player.getStorage("jkjuedi_active", 0) - 1;
 					if (remaining > 0) player.setStorage("jkjuedi_active", remaining);
-					else endJuedi(player);
+					else {
+						if (!player.getStorage("jkjuedi_active", 0)) return;
+						player.setStorage("jkjuedi_active", 0);
+						const targets = player.getStorage("jkjuedi_targets", []);
+						delete player.storage.jkjuedi_targets;
+						for (const target of targets) {
+							if (!game.players.some(other => other.getStorage("jkjuedi_targets", []).includes(target))) {
+								target.removeSkill("jkjuedi_disabled");
+							}
+						}
+						game.log(player, "的【绝地】效果结束");
+					}
 				},
 			},
 			die: {
@@ -1043,7 +1047,16 @@ export const skills = {
 				forced: true,
 				silent: true,
 				async content(event, trigger, player) {
-					endJuedi(player);
+					if (!player.getStorage("jkjuedi_active", 0)) return;
+					player.setStorage("jkjuedi_active", 0);
+					const targets = player.getStorage("jkjuedi_targets", []);
+					delete player.storage.jkjuedi_targets;
+					for (const target of targets) {
+						if (!game.players.some(other => other.getStorage("jkjuedi_targets", []).includes(target))) {
+							target.removeSkill("jkjuedi_disabled");
+						}
+					}
+					game.log(player, "的【绝地】效果结束");
 				},
 			},
 			disabled: {
