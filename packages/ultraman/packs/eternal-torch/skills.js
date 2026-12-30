@@ -4156,28 +4156,23 @@ export const skills = {
 	rmgsrimian: {
 		locked: true,
 		group: ["rmgsrimian_use", "rmgsrimian_heart", "rmgsrimian_spade", "rmgsrimian_gain", "rmgsrimian_mark", "rmgsrimian_suits"],
-		mark: true,
-		marktext: "冕",
-		intro: {
-			content(storage) {
-				const used = new Set(storage ?? []);
-				const labels = { heart: "♥", diamond: "♦", spade: "♠", club: "♣" };
-				return Object.entries(labels).map(([suit, symbol]) =>
-					used.has(suit) ? `<span style="color:#ffd56a;font-weight:bold">${symbol}已触发</span>` : `${symbol}未触发`
-				).join("<br>");
-			},
-			markcount(storage) {
-				return storage?.length ?? 0;
-			},
-		},
 		updateUsedSuits(player) {
 			const history = player.actionHistory?.length ? player.getHistory("useCard") : [];
 			const used = new Set(history.map(evt => get.suit(evt.card)));
 			const suits = ["heart", "diamond", "spade", "club"].filter(suit => used.has(suit));
 			const previous = player.storage.rmgsrimian;
-			if (Array.isArray(previous) && previous.length === suits.length && previous.every((suit, index) => suit === suits[index]) && player.marks?.rmgsrimian) return;
+			// 清理旧版本存档中的普通标记；状态条使用与秉清相同的本体接口。
+			if (player.marks?.rmgsrimian) player.unmarkSkill?.("rmgsrimian");
+			const unchanged = Array.isArray(previous) && previous.length === suits.length && previous.every((suit, index) => suit === suits[index]);
+			const hasTip = player.tips?.has("rmgsrimian");
+			if (unchanged && (suits.length ? hasTip || typeof player.addTip !== "function" : !hasTip)) return;
 			player.storage.rmgsrimian = suits;
-			player.markSkill("rmgsrimian", true);
+			if (suits.length) {
+				const symbols = { heart: "♥︎", diamond: "♦︎", spade: "♠︎", club: "♣︎" };
+				player.addTip?.("rmgsrimian", `${get.translation("rmgsrimian")} ${suits.map(suit => symbols[suit]).join("")}`);
+			} else if (hasTip || previous?.length) {
+				player.removeTip?.("rmgsrimian");
+			}
 		},
 		markTags: ["rmgsrimian_mark_red", "rmgsrimian_mark_black", "rmgsrimian_mark_heart", "rmgsrimian_mark_diamond", "rmgsrimian_mark_spade", "rmgsrimian_mark_club"],
 		getCardMarkTags(card) {
@@ -4244,7 +4239,8 @@ export const skills = {
 		onremove(player) {
 			lib.skill.rmgsrimian.clearMarks(player);
 			delete player.storage.rmgsrimian;
-			player.unmarkSkill?.("rmgsrimian");
+			player.removeTip?.("rmgsrimian");
+			if (player.marks?.rmgsrimian) player.unmarkSkill?.("rmgsrimian");
 		},
 		mod: {
 			targetInRange(card) {

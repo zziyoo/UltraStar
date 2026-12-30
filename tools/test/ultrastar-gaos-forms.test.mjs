@@ -670,18 +670,6 @@ await check("宇宙：每轮开始与自己的回合开始分别摸一张并选�
 	assert(ui.discardPile.childNodes.includes(hand) && ui.discardPile.childNodes.includes(equip), "剩余宇进入弃牌堆");
 });
 
-await check("日冕标记：四种花色固定展示，已用的高亮、未用的明确显示", () => {
-	const intro=skills.rmgsrimian.intro;
-	const rows=intro.content(["diamond","spade"]).split("<br>");
-	equal(rows.length,4,"四色固定四行");
-	assert(rows[0].includes("♥未触发")&&!rows[0].includes("font-weight:bold"),"红桃未触发");
-	assert(rows[1].includes("♦已触发")&&rows[1].includes("font-weight:bold"),"方块高亮");
-	assert(rows[2].includes("♠已触发")&&rows[2].includes("font-weight:bold"),"黑桃高亮");
-	assert(rows[3].includes("♣未触发")&&!rows[3].includes("font-weight:bold"),"梅花未触发");
-	equal(intro.markcount(["diamond","spade"]),2,"原标记计数不变");
-	assert(intro.content([]).split("<br>").every(row=>row.includes("未触发")),"新回合四色未触发");
-});
-
 await check("宇宙：相同点数入弃牌堆触发，不同点数不触发", async () => {
 	resetBoard();
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;

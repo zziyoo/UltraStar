@@ -294,6 +294,8 @@ function makePlayer(options = {}) {
 		recoverCalls: [],
 		onRecover: options.onRecover,
 		calls: [],
+		tips: new Map(),
+		marks: {},
 		chats: [],
 		skillAnims: [],
 		stat: { card: { sha: 1 } },
@@ -415,7 +417,11 @@ function makePlayer(options = {}) {
 		},
 		markSkill(skill) {
 			this.calls.push(["markSkill", skill]);
+			this.marks[skill] = {};
 		},
+		unmarkSkill(skill) { delete this.marks[skill]; },
+		addTip(skill, message) { this.tips.set(skill, message); this.calls.push(["addTip", skill, message]); },
+		removeTip(skill) { this.tips.delete(skill); this.calls.push(["removeTip", skill]); },
 		update() {},
 		setIdentity() {
 			this.identityUpdates = (this.identityUpdates ?? 0) + 1;
@@ -1914,6 +1920,28 @@ await check("感化 AI：公开防御期望与私人真实防御", () => {
 	equal(publicDefense.score, publicAttack.score, "相同手牌数量下，高斯预测不得读取隐藏牌名");
 	assert(actualDefense.survival < actualAttack.survival, "目标实际持有闪桃酒时私人防御压力应更低");
 	assert(actualDefense.score < actualAttack.score, "目标实际防御牌应降低其投降倾向");
+});
+
+await check("日冕：本体 addTip 状态条独立显示已使用花色，回合切换及移除清理", async () => {
+	const skill=skills.rmgsrimian;
+	const first=makePlayer({name:"日冕高斯",skills:["rmgsrimian"]});
+	const second=makePlayer({name:"日冕高斯",skills:["rmgsrimian"]});
+	first.marks.rmgsrimian={};
+	first.actionHistory[0].useCard.push({card:makeCard("sha","spade",3)},{card:makeCard("sha","heart",4)});
+	second.actionHistory[0].useCard.push({card:makeCard("sha","diamond",8)});
+	skill.updateUsedSuits(first);skill.updateUsedSuits(second);
+	assert(!first.marks.rmgsrimian&&!skill.mark,"不保留旧普通标记");
+	assert(first.tips.get("rmgsrimian").endsWith("♥︎♠︎"),"甲显示红桃黑桃");
+	assert(second.tips.get("rmgsrimian").endsWith("♦︎"),"乙独立显示方块");
+	const count=first.calls.filter(call=>call[0]==="addTip").length;
+	skill.updateUsedSuits(first);
+	equal(first.calls.filter(call=>call[0]==="addTip").length,count,"未变化不重复广播");
+	first.actionHistory.push({useCard:[],respond:[]});
+	skill.updateUsedSuits(first);
+	assert(!first.tips.has("rmgsrimian"),"跨回合移除空提示");
+	assert(second.tips.has("rmgsrimian"),"不能影响另一玩家");
+	skill.onremove(second);
+	assert(!second.tips.has("rmgsrimian"),"失去技能清除状态条");
 });
 
 await check("日冕：每回合每种花色首次使用后获得一张异花色牌，跨回合重置", async () => {
