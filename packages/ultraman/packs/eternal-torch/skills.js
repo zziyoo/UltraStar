@@ -3,7 +3,6 @@ import { lib, game, ui, get, ai, _status } from "../../../../../../noname.js";
 function endJuedi(player) {
 	if (!player.getStorage("jkjuedi_active", 0)) return;
 	player.setStorage("jkjuedi_active", 0);
-	// 受影响的角色可能已阵亡或离场，不能只遍历当前在场角色。
 	const targets = player.getStorage("jkjuedi_targets", []);
 	delete player.storage.jkjuedi_targets;
 	for (const target of targets) {
@@ -2300,7 +2299,8 @@ export const skills = {
 				const parent = trigger.getParent?.("useCard", true);
 				const depth = parent?.swbingfuHeartOwner === player ? (parent.swbingfuHeartDepth ?? 0) : 0;
 				if (depth >= 1) lib._wmEasterEggs?.sevenChase?.(target);
-				await player.useCard({ name: "sha", isCard: true }, target)
+				await player
+					.useCard({ name: "sha", isCard: true }, target)
 					.set("addCount", false)
 					.set("swbingfuHeartOwner", player)
 					.set("swbingfuHeartDepth", depth + 1);
@@ -4161,7 +4161,6 @@ export const skills = {
 			const used = new Set(history.map(evt => get.suit(evt.card)));
 			const suits = ["heart", "diamond", "spade", "club"].filter(suit => used.has(suit));
 			const previous = player.storage.rmgsrimian;
-			// 清理旧版本存档中的普通标记；状态条使用与秉清相同的本体接口。
 			if (player.marks?.rmgsrimian) player.unmarkSkill?.("rmgsrimian");
 			const unchanged = Array.isArray(previous) && previous.length === suits.length && previous.every((suit, index) => suit === suits[index]);
 			const hasTip = player.tips?.has("rmgsrimian");
@@ -4350,13 +4349,10 @@ export const skills = {
 		inherit: "aohonghei",
 		group: ["aohonghei_use", "aohonghei_mark", "yzrmgsyuzhou_place", "yzrmgsyuzhou_gain"],
 		getUsedNumbers(player) {
-			// 本体历史按真实游戏轮次划分，insertPhase 的额外回合不会推进轮数。
-			// 保留于历史而非易被换将/重获技能清空的 storage。
 			return [...new Set(player.getRoundHistory("custom", entry => Array.isArray(entry.yzrmgsyuzhouNumbers)).flatMap(entry => entry.yzrmgsyuzhouNumbers))].sort((a, b) => a - b);
 		},
 		refreshYuMark(player) {
 			const numbers = lib.skill.yzrmgsyuzhou.getUsedNumbers(player);
-			// 结算以本体历史为准，标记内容单独同步给其他客户端查看。
 			player.storage.yzrmgsyuzhou_yu = { round: game.roundNumber, numbers };
 			if (player.countExpansions("yzrmgsyuzhou_yu") || numbers.length) player.markSkill("yzrmgsyuzhou_yu", true);
 			else player.unmarkSkill("yzrmgsyuzhou_yu");
@@ -4364,8 +4360,6 @@ export const skills = {
 		getEnteredDiscardCards(event) {
 			if (!event || typeof event.getd !== "function") return [];
 			if (event.name === "lose" && event.getParent?.()?.name === "loseAsync") return [];
-			// getd records the cards that entered the discard pile. Another
-			// holder may already have gained them during this same event.
 			const cards = event.getd();
 			if (cards.length) return [...new Set(cards)].filter(card => get.itemtype(card) === "card");
 			if (event.name === "lose" && event.position === ui.discardPile) {
@@ -4394,10 +4388,7 @@ export const skills = {
 					lib.skill.yzrmgsyuzhou.refreshYuMark(player);
 					await player.draw();
 					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou") || !player.countCards("he")) return;
-					// 以高斯为观察者的本体已知牌接口，也涵盖明置牌和合法的手牌查看。
-					// 不直接读取其他角色的手牌，更不把敌方已知牌当作协助资源。
-					const allyKnown = game.players.filter(ally => ally !== player && ally.isIn() && get.attitude(player, ally) > 0)
-						.flatMap(ally => (ally.getKnownCards?.(player) ?? []).map(card => ({ ally, card })));
+					const allyKnown = game.players.filter(ally => ally !== player && ally.isIn() && get.attitude(player, ally) > 0).flatMap(ally => (ally.getKnownCards?.(player) ?? []).map(card => ({ ally, card })));
 					const result = await player
 						.chooseCard({
 							position: "he",
@@ -4410,7 +4401,6 @@ export const skills = {
 							const number = get.number(card, false);
 							const partners = Number.isFinite(number) ? hand.filter(other => other !== card && get.number(other, false) === number) : [];
 							const canPlay = other => player.hasUseTarget(other) && player.getUseValue(other) > 0;
-							// 保留同点数中更容易使用的牌用于之后触发；装备仍可作为备选。
 							const inHand = hand.includes(card);
 							const use = inHand && player.hasUseTarget(card) ? Math.max(0, player.getUseValue(card)) : 0;
 							const value = Math.max(0, Math.min(12, get.value(card, player) || 0));
@@ -4439,7 +4429,7 @@ export const skills = {
 						const cards = player.getExpansions("yzrmgsyuzhou_yu");
 						if (cards.length) dialog.addAuto(cards);
 						const used = storage?.round === game.roundNumber && Array.isArray(storage.numbers) ? storage.numbers : lib.skill.yzrmgsyuzhou.getUsedNumbers(player);
-						dialog.addText("本轮已触发：" + (used.length ? used.map(number => ({1: "A", 11: "J", 12: "Q", 13: "K"})[number] ?? number).join("，") + "点" : "无"));
+						dialog.addText("本轮已触发：" + (used.length ? used.map(number => ({ 1: "A", 11: "J", 12: "Q", 13: "K" })[number] ?? number).join("，") + "点" : "无"));
 					},
 				},
 			},
@@ -4467,7 +4457,6 @@ export const skills = {
 						.filter(card => get.itemtype(card) === "card" && targets.some(other => get.number(card, false) === get.number(other, false) && get.suit(card, false) === get.suit(other, false)));
 					const used = lib.skill.yzrmgsyuzhou.getUsedNumbers(player);
 					const fresh = [...nums].filter(number => !used.includes(number));
-					// 先记录本次兑现的所有新点数，防止获得牌引发嵌套结算时重复追加。
 					if (fresh.length) player.getHistory("custom").push({ yzrmgsyuzhouNumbers: fresh });
 					await player.gain([...new Set([...targets, ...available])], "gain2");
 					if (player.isIn() && player.hasSkill("yzrmgsyuzhou")) lib.skill.yzrmgsyuzhou.refreshYuMark(player);
@@ -4508,16 +4497,16 @@ export const skills = {
 					if (!player.isIn() || !result || result.cancelled || (result.bool !== true && result.bool !== false && !result.tie)) return;
 					if (result.bool) {
 						const choice = await player
-							.chooseControl("对其造成一点伤害", "令一名角色回复一点体力并摸两张牌")
+							.chooseControl("造成伤害", "回血摸牌")
 							.set("target", target)
 							.set("ai", () => {
 								const { player, target } = get.event();
-								return target.isIn() && get.damageEffect(target, player, player) > 0 && target.hp <= 1 ? "对其造成一点伤害" : "令一名角色回复一点体力并摸两张牌";
+								return target.isIn() && get.damageEffect(target, player, player) > 0 && target.hp <= 1 ? "造成伤害" : "回血摸牌";
 							})
 							.forResult();
-						if (choice.control === "对其造成一点伤害") {
+						if (choice.control === "造成伤害") {
 							if (target.isIn()) await target.damage(1, player);
-						} else if (choice.control === "令一名角色回复一点体力并摸两张牌") {
+						} else if (choice.control === "回血摸牌") {
 							const heal = await player
 								.chooseTarget("日蚀：令一名角色回复一点体力并摸两张牌", true)
 								.set("ai", target => get.attitude(get.player(), target) * (target.isDamaged() ? 2 : 1))
