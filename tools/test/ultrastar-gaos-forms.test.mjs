@@ -62,6 +62,7 @@ const game = {
 		return event;
 	},
 	phaseNumber: 0,
+	roundNumber: 1,
 	history: [],
 	getAllGlobalHistory(key, filter = () => true) {
 		return this.history.filter(filter);
@@ -103,6 +104,7 @@ const get = {
 	number(card, owner) {
 		return owner !== false && card?.pos === "h" ? card.numberMod ?? card.number : card?.number;
 	},
+	value(card) { return card.aiValue ?? 5; },
 	color(card) {
 		if (card?.color !== undefined) return card.color;
 		const suit = card?.suit;
@@ -219,6 +221,7 @@ function resetBoard() {
 	game.players.length = 0;
 	game.dead.length = 0;
 	game.additionaldead.length = 0;
+	game.roundNumber = 1;
 }
 
 function makePlayer(options = {}) {
@@ -232,6 +235,7 @@ function makePlayer(options = {}) {
 		skills: options.skills ?? [{ 宇宙日冕高斯: "yzrmgsyuzhou", 日蚀高斯: "rsgsrishi", 未来高斯: "wlgswl" }[name]].filter(Boolean),
 		damageHistory: [],
 		gainHistory: [],
+		customHistory: new Map(),
 		gaintagCalls: [],
 		hand: options.hand ?? [],
 		equipment: options.equipment ?? [],
@@ -271,9 +275,15 @@ function makePlayer(options = {}) {
 			this.historyVisits = (this.historyVisits ?? 0) + list.length;
 			return filter ? list.filter(filter) : list;
 		},
-		getHistory(key, filter = () => true) {
-			return (key === "gain" ? this.gainHistory : []).filter(filter);
+		getHistory(key, filter) {
+			let list = key === "gain" ? this.gainHistory : [];
+			if (key === "custom") {
+				if (!this.customHistory.has(game.roundNumber)) this.customHistory.set(game.roundNumber, []);
+				list = this.customHistory.get(game.roundNumber);
+			}
+			return filter ? list.filter(filter) : list;
 		},
+		getRoundHistory(key, filter) { return this.getHistory(key, filter); },
 		addGaintag(cards, tag) {
 			for (const card of Array.isArray(cards) ? cards : [cards]) card.addGaintag(tag);
 			this.gaintagCalls.push(["add", tag]);
@@ -312,8 +322,8 @@ function makePlayer(options = {}) {
 				},
 			};
 		},
-		markSkill(skill) {
-			this.markCalls.push(["mark", skill]);
+		markSkill(skill, sync) {
+			this.markCalls.push(["mark", skill, sync]);
 		},
 		unmarkSkill(skill) {
 			this.markCalls.push(["unmark", skill]);
@@ -343,6 +353,8 @@ function makePlayer(options = {}) {
 			this.gainCalls.push(list.slice());
 			return list;
 		},
+		hasUseTarget(card) { return card.aiUsable ?? true; },
+		getUseValue(card) { return card.aiUseValue ?? (this.hasUseTarget(card) ? 5 : 0); },
 		getCards(position) {
 			if (position === "h") return this.hand.slice();
 			if (position === "he") return [...this.hand, ...this.equipment];
@@ -377,7 +389,7 @@ function makePlayer(options = {}) {
 				set(key, value) { config[key] = value; return this; },
 				async forResult() {
 					const candidates = player.getCards(config.position);
-					const card = player.cardQueue.shift() ?? candidates[0];
+					const card = player.cardQueue.shift() ?? (options.aiChoose ? candidates.slice().sort((a, b) => config.ai(b) - config.ai(a))[0] : candidates[0]);
 					return card && candidates.includes(card) ? { bool: true, cards: [card] } : { bool: false };
 				},
 			};
@@ -658,6 +670,18 @@ await check("宇宙：每轮开始与自己的回合开始分别摸一张并选�
 	assert(ui.discardPile.childNodes.includes(hand) && ui.discardPile.childNodes.includes(equip), "剩余宇进入弃牌堆");
 });
 
+await check("日冕标记：四种花色固定展示，已用的高亮、未用的明确显示", () => {
+	const intro=skills.rmgsrimian.intro;
+	const rows=intro.content(["diamond","spade"]).split("<br>");
+	equal(rows.length,4,"四色固定四行");
+	assert(rows[0].includes("♥未触发")&&!rows[0].includes("font-weight:bold"),"红桃未触发");
+	assert(rows[1].includes("♦已触发")&&rows[1].includes("font-weight:bold"),"方块高亮");
+	assert(rows[2].includes("♠已触发")&&rows[2].includes("font-weight:bold"),"黑桃高亮");
+	assert(rows[3].includes("♣未触发")&&!rows[3].includes("font-weight:bold"),"梅花未触发");
+	equal(intro.markcount(["diamond","spade"]),2,"原标记计数不变");
+	assert(intro.content([]).split("<br>").every(row=>row.includes("未触发")),"新回合四色未触发");
+});
+
 await check("宇宙：相同点数入弃牌堆触发，不同点数不触发", async () => {
 	resetBoard();
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;
@@ -671,7 +695,7 @@ await check("宇宙：相同点数入弃牌堆触发，不同点数不触发", a
 	assert(!gain.filter({ name: "cardsDiscard", getd: () => [different] }, player), "点数不同不触发");
 });
 
-await check("宇宙：同次弃牌的花色点数组合取并集、获得匹配的宇并插入一次额外回合", async () => {
+await check("宇宙：同点数宇自身的花色点数组合取并集、直接获得匹配宇并插入一次额外回合", async () => {
 	resetBoard();
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;
 	const player = makePlayer({ hand: Array.from({ length: 4 }, () => makeCard("sha", "heart", 3)) });
@@ -679,28 +703,61 @@ await check("宇宙：同次弃牌的花色点数组合取并集、获得匹配�
 	const yu6 = makeCard("sha", "club", 6), yu6b = makeCard("tao", "spade", 6), yu8 = makeCard("tao", "diamond", 8), yu9 = makeCard("sha", "heart", 9);
 	for (const yu of [yu6, yu6b, yu8, yu9]) { yu.addGaintag("yzrmgsyuzhou_yu"); yu.pos = "x"; player.expansions.push(yu); }
 	const disc1 = pileCard("shan", "heart", 6, "d"), disc2 = pileCard("tao", "diamond", 6, "d"), disc3 = pileCard("sha", "club", 8, "d");
-	const pile1 = pileCard("wugu", "heart", 6), pile2 = pileCard("juedou", "diamond", 6), pile3 = pileCard("sha", "club", 8);
-	const wrongSuit = pileCard("sha", "spade", 6), wrongNum = pileCard("sha", "heart", 8), irrelevant = pileCard("sha", "heart", 7, "d");
+	const pile1 = pileCard("wugu", "club", 6), pile2 = pileCard("juedou", "spade", 6), pile3 = pileCard("sha", "diamond", 8, "d");
+	const wrongSuit = pileCard("sha", "heart", 6), wrongNum = pileCard("sha", "club", 8), irrelevant = pileCard("sha", "heart", 7, "d");
 	const batch = [disc1, disc2, disc3, irrelevant, disc1];
 	await gain.content({}, { name: "cardsDiscard", getd: () => batch }, player);
 	const gained = player.gainCalls.flat();
-	for (const card of [yu6, yu6b, yu8, disc1, disc2, disc3, pile1, pile2, pile3]) assert(gained.includes(card), "应获得匹配的宇/花色点数组合牌");
-	for (const card of [wrongSuit, wrongNum, irrelevant, yu9]) assert(!gained.includes(card), "不能获得未匹配的牌");
+	for (const card of [yu6, yu6b, yu8, pile1, pile2, pile3]) assert(gained.includes(card), "应获得匹配的宇/花色点数组合牌");
+	for (const card of [disc1, disc2, disc3, wrongSuit, wrongNum, irrelevant, yu9]) assert(!gained.includes(card), "不能获得未匹配的牌");
 	equal(new Set(gained).size, gained.length, "不重复获得");
 	equal(player.loseCalls.length, 0, "宇直接获得，未进入弃牌堆");
 	assert(player.expansions.includes(yu9), "不匹配宇保留");
 	equal(player.insertCalls.length, 1, "一批触发一次额外回合且与获得同时生效");
+	equal(skills.yzrmgsyuzhou.getUsedNumbers(player).join(","), "6,8", "同批额外回合记录全部匹配点数");
 	assert(!player.controlChoices, "没有二选一");
 	assert(!gain.filter({ name: "cardsDiscard", getd: () => batch }, player), "已获得的牌和宇不会重复触发");
 });
 
-await check("宇宙：全部宇获得后移除标记，仍执行一次额外回合", async () => {
+await check("宇宙：方块3触发黑桃3的宇，只收黑桃3的组合", async () => {
+	resetBoard();
+	const player = makePlayer(); game.players = [player];
+	const yu = makeCard("jiu", "spade", 3);
+	yu.addGaintag("yzrmgsyuzhou_yu"); yu.pos = "x"; player.expansions.push(yu);
+	const trigger = pileCard("shunshou", "diamond", 3, "d");
+	const sameDeck = pileCard("sha", "spade", 3), sameDiscard = pileCard("jiu", "spade", 3, "d");
+	const wrongSuit = pileCard("tao", "diamond", 3), wrongRank = pileCard("sha", "spade", 4);
+	const gain = skills.yzrmgsyuzhou.subSkill.gain;
+	assert(gain.filter({name:"cardsDiscard",getd:()=>[trigger]}, player), "方块3可以触发黑桃3的宇");
+	await gain.content({}, {name:"cardsDiscard",getd:()=>[trigger]}, player);
+	const gained = player.gainCalls.flat();
+	assert([yu,sameDeck,sameDiscard].every(card=>gained.includes(card)), "获得宇及牌堆弃牌堆中所有黑桃3");
+	assert([trigger,wrongSuit,wrongRank].every(card=>!gained.includes(card)), "不收方块3或异点黑桃");
+});
+
+await check("宇宙：AI 优先同点留可打的牌，难用牌置宇", async () => {
+	resetBoard();
+	const playable = makeCard("shunshou","diamond",3); playable.aiValue=5; playable.aiUsable=true; playable.aiUseValue=6;
+	const difficult = makeCard("shan","spade",3); difficult.aiValue=7; difficult.aiUsable=false;
+	const unique = makeCard("sha","club",9); unique.aiValue=1; unique.aiUsable=false;
+	const player = makePlayer({hand:[playable,difficult,unique],aiChoose:true});game.players=[player];
+	await skills.yzrmgsyuzhou.subSkill.place.content({}, {player}, player);
+	assert(player.expansions.includes(difficult), "AI 实际选择难用且同点的牌");
+	// 评分函数需要按选择时的牌区验证，而非硬编码卡名。
+	player.hand.push(difficult);
+	const score=player.cardChoices[0].ai;
+	assert(score(difficult)>score(playable), "同点保留更容易打出的顺手");
+	assert(score(difficult)>score(unique), "同点优先于无配对的低价值牌");
+	assert(playable !== difficult, "不能把自己视作配对");
+});
+
+await check("宇宙：全部宇获得后保留本轮点数标记，仍执行一次额外回合", async () => {
 	resetBoard();const player = makePlayer();game.players = [player];
 	const yu = makeCard("shan", "spade", 2);yu.addGaintag("yzrmgsyuzhou_yu");yu.pos = "x";player.expansions.push(yu);
 	const discarded = pileCard("sha", "club", 2, "d");
 	await skills.yzrmgsyuzhou.subSkill.gain.content({}, { name: "cardsDiscard", getd: () => [discarded] }, player);
-	assert(player.hand.includes(yu) && player.hand.includes(discarded), "宇和弃牌都获得");
-	assert(player.markCalls.some(call => call[0] === "unmark" && call[1] === "yzrmgsyuzhou_yu"), "无剩余宇取消标记");
+	assert(player.hand.includes(yu) && !player.hand.includes(discarded), "点数相同但花色不同的触发牌不获得");
+	assert(player.markCalls.some(call => call[0] === "mark" && call[1] === "yzrmgsyuzhou_yu"), "无剩余宇仍显示本轮已触发点数");
 	equal(player.insertCalls.length, 1, "奖励额外回合");
 });
 
@@ -1070,8 +1127,8 @@ await check("宇宙：两个持有者同一次入弃牌堆事件分别获宇与�
 	const first = makePlayer();
 	const second = makePlayer();
 	game.players = [first, second];
-	const yus = game.players.map(player => {
-		const yu = makeCard("sha", "club", 6);yu.addGaintag("yzrmgsyuzhou_yu");player.expansions = [yu];return yu;
+	const yus = game.players.map((player, index) => {
+		const yu = makeCard("sha", index === 0 ? "heart" : "club", 6);yu.addGaintag("yzrmgsyuzhou_yu");player.expansions = [yu];return yu;
 	});
 	const gain = skills.yzrmgsyuzhou.subSkill.gain;
 	const match = pileCard("shan", "heart", 6, "d");
@@ -1103,18 +1160,61 @@ await check("宇宙：额外回合直接使用本体 insertPhase，不包装事�
 	player.skills = [];
 	assert(scheduled.content === undefined && scheduled.forceDie === undefined, "已安排的额外回合不因死亡或失去技能被改写");
 });
-await check("宇宙：额外回合期间再次触发仍各安排一次", async () => {
+await check("宇宙：每轮每点一次额外回合，仍可收牌并以新点数追击", async () => {
 	resetBoard();
-	const player = makePlayer({ controlQueue: ["执行额外回合", "执行额外回合"] });
-	game.players = [player];
-	for (let round = 0; round < 2; round++) {
-		const yu = makeCard("sha", "club", 6);
-		yu.addGaintag("yzrmgsyuzhou_yu");
-		player.expansions = [yu];
-		const match = pileCard("shan", "heart", 6, "d");
-		await skills.yzrmgsyuzhou.subSkill.gain.content({}, { name: "cardsDiscard", getd: () => [match] }, player);
+	const player=makePlayer();game.players=[player];
+	const gain=skills.yzrmgsyuzhou.subSkill.gain;
+	async function trigger(number,suit="club") {
+		const yu=makeCard("sha",suit,number);yu.addGaintag("yzrmgsyuzhou_yu");player.expansions.push(yu);
+		const match=pileCard("shan","heart",number,"d"), collectible=pileCard("sha",suit,number);
+		await gain.content({}, {name:"cardsDiscard",getd:()=>[match]}, player);
+		assert(player.hand.includes(yu)&&player.hand.includes(collectible),"重复点数仍可收牌");
 	}
-	equal(player.insertCalls.length, 2, "每次触发各插入一个额外回合");
+	await trigger(3); equal(player.insertCalls.length,1,"3点第一次可追加");
+	game.phaseNumber++;
+	await trigger(3,"spade");equal(player.insertCalls.length,1,"额外回合内同点异花色也不能重复追加");
+	await trigger(4);equal(player.insertCalls.length,2,"新点数可以继续追加");
+	player.storage={};await trigger(3);equal(player.insertCalls.length,2,"清空storage/重获技能不能绕过本轮限制");
+	const text=[],cards=[];
+	skills.yzrmgsyuzhou.subSkill.yu.intro.mark({addAuto(v){cards.push(...v);},addText(v){text.push(v);}},null,player);
+	assert(text.includes("本轮已触发：3，4点"),"无剩余宇仍展示本轮点数");
+	equal(player.storage.yzrmgsyuzhou_yu.numbers.join(","), "3,4", "标记同步点数");
+	assert(player.markCalls.some(call=>call[0]==="mark"&&call[1]==="yzrmgsyuzhou_yu"&&call[2]===true), "标记内容同步");
+	const remote=makePlayer(); const remoteText=[];
+	skills.yzrmgsyuzhou.subSkill.yu.intro.mark({addAuto(){},addText(v){remoteText.push(v);}},player.storage.yzrmgsyuzhou_yu,remote);
+	assert(remoteText.includes("本轮已触发：3，4点"), "其他客户端仅凭同步标记也可看到点数");
+	const remaining=makeCard("tao","heart",8); remaining.addGaintag("yzrmgsyuzhou_yu");player.expansions.push(remaining);
+	skills.yzrmgsyuzhou.subSkill.yu.intro.mark({addAuto(v){cards.push(...v);},addText(v){text.push(v);}},null,player);
+	assert(cards.includes(remaining),"保留宇的牌面展示");
+	game.roundNumber++;
+	equal(skills.yzrmgsyuzhou.getUsedNumbers(player).length,0,"新轮重置历史");
+	await trigger(3);equal(player.insertCalls.length,3,"3点下一轮可重新追加");
+});
+await check("宇宙：嵌套获得时已预留新点数，不重复安排额外回合", async () => {
+	resetBoard();const player=makePlayer();game.players=[player];
+	const gain=skills.yzrmgsyuzhou.subSkill.gain;
+	const yu=makeCard("jiu","spade",3);yu.addGaintag("yzrmgsyuzhou_yu");player.expansions=[yu];
+	const original=player.gain;let nested=false;
+	player.gain=async function(cards) {
+		await original.call(this,cards);
+		if(nested)return;nested=true;
+		const nextYu=makeCard("shan","club",3);nextYu.addGaintag("yzrmgsyuzhou_yu");this.expansions.push(nextYu);
+		const next=pileCard("sha","diamond",3,"d");
+		await gain.content({}, {name:"cardsDiscard",getd:()=>[next]}, this);
+		assert(this.hand.includes(nextYu),"嵌套同点仍收牌");
+	};
+	const match=pileCard("sha","heart",3,"d");
+	await gain.content({}, {name:"cardsDiscard",getd:()=>[match]},player);
+	equal(player.insertCalls.length,1,"同点嵌套只安排一次");
+});
+await check("宇宙：AI 优先本轮尚未兑现的同点组合", async () => {
+	resetBoard();
+	const cards=[makeCard("shan","club",3),makeCard("sha","heart",3),makeCard("shan","club",4),makeCard("sha","heart",4)];
+	for(const card of cards) {card.aiUsable=card.name==="sha";card.aiValue=5;}
+	const player=makePlayer({hand:cards.slice(),aiChoose:true});game.players=[player];
+	player.getHistory("custom").push({yzrmgsyuzhouNumbers:[3]});
+	await skills.yzrmgsyuzhou.subSkill.place.content({}, {player}, player);
+	assert(player.expansions.includes(cards[2]),"优先未兑现的4点且难使用的闪");
 });
 await check("未来：loseAsync 子事件不先拿牌，汇总后按实体去重", async () => {
 	resetBoard();

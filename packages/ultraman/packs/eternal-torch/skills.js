@@ -4160,9 +4160,11 @@ export const skills = {
 		marktext: "冕",
 		intro: {
 			content(storage) {
-				const suits = storage ?? [];
-				const labels = { heart: "♥红桃", diamond: "♦方块", spade: "♠黑桃", club: "♣梅花" };
-				return "本回合已使用的花色：" + (suits.length ? suits.map(suit => labels[suit]).join("、") : "无");
+				const used = new Set(storage ?? []);
+				const labels = { heart: "♥", diamond: "♦", spade: "♠", club: "♣" };
+				return Object.entries(labels).map(([suit, symbol]) =>
+					used.has(suit) ? `<span style="color:#ffd56a;font-weight:bold">${symbol}已触发</span>` : `${symbol}未触发`
+				).join("<br>");
 			},
 			markcount(storage) {
 				return storage?.length ?? 0;
@@ -4351,6 +4353,18 @@ export const skills = {
 	yzrmgsyuzhou: {
 		inherit: "aohonghei",
 		group: ["aohonghei_use", "aohonghei_mark", "yzrmgsyuzhou_place", "yzrmgsyuzhou_gain"],
+		getUsedNumbers(player) {
+			// 本体历史按真实游戏轮次划分，insertPhase 的额外回合不会推进轮数。
+			// 保留于历史而非易被换将/重获技能清空的 storage。
+			return [...new Set(player.getRoundHistory("custom", entry => Array.isArray(entry.yzrmgsyuzhouNumbers)).flatMap(entry => entry.yzrmgsyuzhouNumbers))].sort((a, b) => a - b);
+		},
+		refreshYuMark(player) {
+			const numbers = lib.skill.yzrmgsyuzhou.getUsedNumbers(player);
+			// 结算以本体历史为准，标记内容单独同步给其他客户端查看。
+			player.storage.yzrmgsyuzhou_yu = { round: game.roundNumber, numbers };
+			if (player.countExpansions("yzrmgsyuzhou_yu") || numbers.length) player.markSkill("yzrmgsyuzhou_yu", true);
+			else player.unmarkSkill("yzrmgsyuzhou_yu");
+		},
 		getEnteredDiscardCards(event) {
 			if (!event || typeof event.getd !== "function") return [];
 			if (event.name === "lose" && event.getParent?.()?.name === "loseAsync") return [];
@@ -4370,6 +4384,7 @@ export const skills = {
 				player.loseToDiscardpile(cards);
 			}
 			player.unmarkSkill("yzrmgsyuzhou_yu");
+			delete player.storage.yzrmgsyuzhou_yu;
 		},
 		subSkill: {
 			place: {
@@ -4380,6 +4395,7 @@ export const skills = {
 				},
 				async content(event, trigger, player) {
 					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
+					lib.skill.yzrmgsyuzhou.refreshYuMark(player);
 					await player.draw();
 					if (!player.isIn() || !player.hasSkill("yzrmgsyuzhou") || !player.countCards("he")) return;
 					const result = await player
@@ -4389,13 +4405,24 @@ export const skills = {
 							forced: true,
 							prompt: "宇宙：将一张牌置于武将牌上，称为“宇”",
 						})
-						.set("ai", card => 7 - get.value(card, player))
+						.set("ai", card => {
+							const hand = player.getCards("h");
+							const number = get.number(card, false);
+							const partners = Number.isFinite(number) ? hand.filter(other => other !== card && get.number(other, false) === number) : [];
+							const canPlay = other => player.hasUseTarget(other) && player.getUseValue(other) > 0;
+							// 保留同点数中更容易使用的牌用于之后触发；装备仍可作为备选。
+							const inHand = hand.includes(card);
+							const use = inHand && player.hasUseTarget(card) ? Math.max(0, player.getUseValue(card)) : 0;
+							const value = Math.max(0, Math.min(12, get.value(card, player) || 0));
+							const fresh = !lib.skill.yzrmgsyuzhou.getUsedNumbers(player).includes(number);
+							return (partners.length ? (inHand ? 30 : 18) + (fresh ? 16 : 0) : 0) + (partners.some(canPlay) ? 8 : 0) + (inHand && !use ? 8 : 0) - Math.min(8, use) - value / 2;
+						})
 						.forResult();
 					if (!result.bool || !result.cards?.length || !player.isIn() || !player.hasSkill("yzrmgsyuzhou")) return;
 					const next = player.addToExpansion(result.cards, player, "give");
 					next.gaintag.add("yzrmgsyuzhou_yu");
 					await next;
-					if (player.countExpansions("yzrmgsyuzhou_yu")) player.markSkill("yzrmgsyuzhou_yu");
+					if (player.isIn() && player.hasSkill("yzrmgsyuzhou")) lib.skill.yzrmgsyuzhou.refreshYuMark(player);
 					game.log(player, "将一张牌置于武将牌上，称为“宇”");
 				},
 			},
@@ -4406,6 +4433,12 @@ export const skills = {
 					name: "宇",
 					content: "expansion",
 					markcount: "expansion",
+					mark(dialog, storage, player) {
+						const cards = player.getExpansions("yzrmgsyuzhou_yu");
+						if (cards.length) dialog.addAuto(cards);
+						const used = storage?.round === game.roundNumber && Array.isArray(storage.numbers) ? storage.numbers : lib.skill.yzrmgsyuzhou.getUsedNumbers(player);
+						dialog.addText("本轮已触发：" + (used.length ? used.join("，") + "点" : "无"));
+					},
 				},
 			},
 			gain: {
@@ -4429,10 +4462,14 @@ export const skills = {
 					const targets = yu.filter(card => nums.has(get.number(card, false)));
 					const available = Array.from(ui.cardPile.childNodes)
 						.concat(Array.from(ui.discardPile.childNodes))
-						.filter(card => get.itemtype(card) === "card" && matched.some(other => get.number(card, false) === get.number(other, false) && get.suit(card, false) === get.suit(other, false)));
+						.filter(card => get.itemtype(card) === "card" && targets.some(other => get.number(card, false) === get.number(other, false) && get.suit(card, false) === get.suit(other, false)));
+					const used = lib.skill.yzrmgsyuzhou.getUsedNumbers(player);
+					const fresh = [...nums].filter(number => !used.includes(number));
+					// 先记录本次兑现的所有新点数，防止获得牌引发嵌套结算时重复追加。
+					if (fresh.length) player.getHistory("custom").push({ yzrmgsyuzhouNumbers: fresh });
 					await player.gain([...new Set([...targets, ...available])], "gain2");
-					if (!player.countExpansions("yzrmgsyuzhou_yu")) player.unmarkSkill("yzrmgsyuzhou_yu");
-					if (player.isIn()) {
+					if (player.isIn() && player.hasSkill("yzrmgsyuzhou")) lib.skill.yzrmgsyuzhou.refreshYuMark(player);
+					if (player.isIn() && fresh.length) {
 						player.insertPhase("yzrmgsyuzhou");
 						game.log(player, "将于本回合结束后执行一个额外的回合");
 					}
