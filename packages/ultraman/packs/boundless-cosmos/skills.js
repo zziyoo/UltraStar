@@ -10,7 +10,7 @@ export const skills = {
 				get.inpileVCardList(info => {
 					if (!["basic", "trick"].includes(info[0])) return false;
 					if (usedNames.includes(info[2])) return false;
-					const card = get.autoViewAs({ name: info[2], nature: info[3] }, "unsure");
+					const card = get.autoViewAs({ name: info[2], nature: info[3], isCard: true });
 					return player.hasUseTarget(card);
 				}).length > 0
 			);
@@ -29,7 +29,7 @@ export const skills = {
 			const list = get.inpileVCardList(info => {
 				if (!["basic", "trick"].includes(info[0])) return false;
 				if (usedNames.includes(info[2])) return false;
-				const card = get.autoViewAs({ name: info[2], nature: info[3] }, "unsure");
+				const card = get.autoViewAs({ name: info[2], nature: info[3], isCard: true });
 				return player.hasUseTarget(card);
 			});
 			if (list.length === 0) {
@@ -59,9 +59,8 @@ export const skills = {
 			const { costCard, cardName, cardNature } = event.cost_data;
 			player.addTempSkill("atzwxingmian_used", "roundStart");
 			player.markAuto("atzwxingmian_used", [cardName]);
-			const card = get.autoViewAs({ name: cardName, nature: cardNature }, [costCard]);
 			await player.discard(costCard);
-			await player.chooseUseTarget(card, true, false);
+			await player.chooseUseTarget({ name: cardName, nature: cardNature, isCard: true }, true, false);
 		},
 		subSkill: {
 			used: {
