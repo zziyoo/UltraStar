@@ -1348,7 +1348,6 @@ export const skills = {
 				},
 			},
 			xinrui: {
-				mark: true,
 				marktext: "蕊",
 				intro: { content: "当前有#枚“新蕊”标记" },
 			},
@@ -1718,7 +1717,6 @@ export const skills = {
 			if (maxAdd <= 0) return;
 			player.addMark("hqchigui", Math.min(num, maxAdd));
 		},
-		mark: true,
 		marktext: "梦",
 		intro: {
 			name: "残梦",

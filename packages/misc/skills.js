@@ -126,7 +126,6 @@ export const skills = {
 				},
 			},
 		],
-		mark: true,
 		marktext: "颂",
 		intro: {
 			name: "颂",
@@ -326,7 +325,7 @@ export const skills = {
 				filter: player => game.hasPlayer(target => target != player),
 				filterTarget: lib.filter.notMe,
 				async content(player, target) {
-					target.addTempSkill("mcpfangzhu_ban", { player: "phaseEnd" });
+					target.addTempSkill("mcpfangzhu_baiban", { player: "phaseEnd" });
 				},
 				ai: {
 					result: {
@@ -486,7 +485,7 @@ export const skills = {
 				charlotte: true,
 				mark: true,
 				marktext: "禁",
-				intro: { content: "不能响应其他角色使用的牌" },
+				intro: { name: "放逐·禁响应", content: "不能响应其他角色使用的牌" },
 				trigger: { global: "useCard1" },
 				filter(event, player) {
 					return event.player != player;
@@ -505,11 +504,13 @@ export const skills = {
 			},
 			ban: {
 				charlotte: true,
-				mark: true,
 				marktext: "禁",
 				intro: {
+					name: "放逐·限牌",
 					markcount: () => 0,
-					content(storage) {
+					content(storage, player) {
+						storage = Array.isArray(storage) ? storage : player.getStorage("mcpfangzhu_ban");
+						if (!storage.length) return "暂无手牌类别限制";
 						if (storage.length > 1) {
 							return "不能使用手牌";
 						}
@@ -529,6 +530,7 @@ export const skills = {
 				mod: {
 					cardEnabled(card, player) {
 						const storage = player.getStorage("mcpfangzhu_ban");
+						if (!storage.length) return;
 						const hs = player.getCards("h"),
 							cards = [card];
 						if (Array.isArray(card.cards)) {
@@ -1024,7 +1026,6 @@ export const skills = {
 				},
 			},
 		},
-		mark: true,
 		marktext: "世",
 		intro: {
 			name: "世",

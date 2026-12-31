@@ -249,7 +249,6 @@ export const skills = {
 				},
 			},
 			shi: {
-				mark: true,
 				marktext: "矢",
 				intro: {
 					name: "矢",
@@ -2016,7 +2015,6 @@ export const skills = {
 				},
 			},
 			star: {
-				mark: true,
 				marktext: "星",
 				intro: {
 					name: "星",

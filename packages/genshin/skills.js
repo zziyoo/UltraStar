@@ -232,7 +232,6 @@ export const skills = {
 				},
 			},
 			lvchang: {
-				mark: true,
 				marktext: "律",
 				intro: {
 					name: "律偿",
@@ -678,7 +677,6 @@ export const skills = {
 		group: ["nwltjuecai_trigger", "nwltjuecai_effect"],
 		subSkill: {
 			chang: {
-				mark: true,
 				marktext: "偿",
 				intro: {
 					name: "偿",
@@ -1547,7 +1545,6 @@ export const skills = {
 			},
 			qifen: {
 				marktext: "氛",
-				mark: true,
 				intro: {
 					name: "气氛",
 					content: "气氛标记数量：#",
@@ -1555,7 +1552,6 @@ export const skills = {
 			},
 			effect: {
 				marktext: "欢",
-				mark: true,
 				intro: {
 					name: "狂欢效果",
 					content(storage, player) {
