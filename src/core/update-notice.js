@@ -25,15 +25,38 @@ export function showUpdateNotice(windowNode, lines) {
 		padding: "18px 24px",
 		borderRadius: "8px",
 		background: "rgba(0,0,0,0.28)",
-		color: "#fff8dc",
-		textShadow: "0 1px 2px #222",
-		fontSize: "18px",
-		lineHeight: "1.5",
 		textAlign: "left",
 		whiteSpace: "pre-wrap",
 		overflowWrap: "anywhere",
 	});
-	panel.textContent = lines.join("\n").replace(/<br\s*\/?>/gi, "\n");
+	const caption = document.createElement("div");
+	caption.className = "caption";
+	Object.assign(caption.style, {
+		position: "relative",
+		display: "block",
+		width: "100%",
+		margin: "0",
+		padding: "0",
+	});
+	if (windowNode.querySelector?.("#arena.decadeUI")) {
+		Object.assign(caption.style, {
+			fontFamily: "shousha",
+			color: "rgb(250, 250, 200)",
+			textShadow: "rgb(51, 51, 51) 1px 0 0, rgb(51, 51, 51) 0 1px 0, rgb(51, 51, 51) -1px 0 0, rgb(51, 51, 51) 0 -1px 0",
+		});
+	}
+	const text = document.createElement("div");
+	Object.assign(text.style, {
+		position: "relative",
+		display: "block",
+		width: "100%",
+		textAlign: "left",
+		whiteSpace: "pre-wrap",
+		overflowWrap: "anywhere",
+	});
+	text.textContent = lines.join("\n").replace(/<br\s*\/?>/gi, "\n");
+	caption.appendChild(text);
+	panel.appendChild(caption);
 	mask.appendChild(panel);
 	windowNode.appendChild(mask);
 	mask.addEventListener("click", () => mask.remove());
