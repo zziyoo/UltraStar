@@ -205,6 +205,14 @@ export const skills = {
 					game.log("使命失败！芙宁娜将在王座上独自哭泣");
 					player.awakenSkill("ffshenpan");
 					player.changeSkin("ffshenpan", "芙宁娜-失败");
+					if (lib.config.extension_奥特之星_easterEgg_enabled && player.isIn() && [player.name, player.name1, player.name2].includes("芙宁娜芙卡洛斯")) {
+						const target = game.filterPlayer(current => current !== player && current.isIn() && (current.name === "那维莱特" || (current.name1 === "那维莱特" && !current.isUnseen?.(0)) || (current.name2 === "那维莱特" && !current.isUnseen?.(1))))[0];
+						if (target) {
+							player.chat("水龙，水龙，别哭啦。");
+							target.chat("(ㄒoㄒ)");
+							lib._wmEasterEggs?.markDiscovered("genshin_focalors_neuvillette");
+						}
+					}
 					await player.removeSkills("ffshenqu");
 					await player.addSkills("ffguqi");
 				},

@@ -317,6 +317,17 @@ eggs.catalog = {
 	],
 	"原神": [
 		{
+			id: "genshin_focalors_neuvillette",
+			category: "原神",
+			title: "水龙，水龙，别哭啦。",
+			characters: ["芙宁娜芙卡洛斯", "那维莱特"],
+			skills: ["ffshenpan"],
+			triggerType: "skill",
+			triggerDescription: "芙宁娜芙卡洛斯触发【审判】的死刑时，若那维莱特在场则触发。",
+			hint: "水神最后的审判。",
+			content: ["水龙，水龙，别哭啦。", "(ㄒoㄒ)"],
+		},
+		{
 			id: "genshin_mavika_xilonen",
 			category: "原神",
 			title: "宁宁～车车～坏坏～修修～",
