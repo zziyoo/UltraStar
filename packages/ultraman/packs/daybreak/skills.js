@@ -790,6 +790,7 @@ export const skills = {
 	},
 	wxmbyschongji: {
 		enable: "phaseUse",
+		delay: 0,
 		usable: 2,
 		group: "wxmbyschongji_count",
 		filter(event, player) {

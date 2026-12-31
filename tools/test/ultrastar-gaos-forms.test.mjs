@@ -769,7 +769,7 @@ await check("日蚀：仅对可拼点的其他角色触发，发起方可以先�
 });
 
 await check("日蚀：拼点获胜后可对所选对手造成一点伤害", async () => {
-	const player = eclipse({ controlQueue: ["对其造成一点伤害"] });
+	const player = eclipse({ controlQueue: ["造成伤害"] });
 	const enemy = opponent();
 	game.players = [player, enemy];
 	await pindian.content({}, { targets: [enemy] }, player);
@@ -783,7 +783,7 @@ await check("日蚀：拼点获胜后可对所选对手造成一点伤害", asyn
 
 await check("日蚀：获胜后可令自己、拼点对手或第三人回复并摸两张", async () => {
 	for (const index of [0, 1, 2]) {
-		const player = eclipse({ hp: 2, controlQueue: ["令一名角色回复一点体力并摸两张牌"] });
+		const player = eclipse({ hp: 2, controlQueue: ["回血摸牌"] });
 		const enemy = opponent({ hp: 2 });
 		const ally = opponent({ hp: 2, side: true });
 		game.players = [player, enemy, ally];
@@ -814,7 +814,7 @@ await check("日蚀：平局或落败双方各摸一张，取消拼点不发奖�
 
 await check("日蚀：多目标红牌额外结算后只选择一人拼点，排除无效目标", async () => {
 	const first = opponent(), second = opponent(), empty = opponent({ hand: [] }), other = opponent();
-	const player = eclipse({ targetQueue: [second], controlQueue: ["对其造成一点伤害"] });
+	const player = eclipse({ targetQueue: [second], controlQueue: ["造成伤害"] });
 	game.players = [player, first, second, empty, other];
 	const event = { card: makeCard("wanjian", "heart", 7, "trick"), effectCount: 1, targets: [player, first, second, second, empty] };
 	await skills.aohonghei.subSkill.use.content({}, event, player);

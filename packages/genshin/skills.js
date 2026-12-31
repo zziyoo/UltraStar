@@ -631,6 +631,7 @@ export const skills = {
 		enable: "phaseUse",
 		usable: 1,
 		direct: true,
+		delay: 0,
 		filter(event, player) {
 			return player.countMark("nwltjuecai_chang") > 0 && !player.hasSkill("nwltjuecai_used");
 		},
@@ -2246,6 +2247,7 @@ export const skills = {
 	xnnduancui: {
 		audio: ["ext:奥特之星/assets/audio/duancui1", "ext:奥特之星/assets/audio/duancui2"],
 		enable: "phaseUse",
+		delay: 0,
 		usable: 3,
 		async content(event, trigger, player) {
 			const equipmentNames = ["wslydd", "jslyzh", "fyqy", "yfxg", "cy", "cyzx", "atpf", "sgb", "hasgb", "xjcy", "lybsq", "glm", "atyl"];

@@ -289,6 +289,7 @@ export const skills = {
 			switch: {
 				audio: ["ext:奥特之星/assets/audio/djsj0.mp3"],
 				enable: "phaseUse",
+				delay: 0,
 				usable: 3,
 				filter(event, player) {
 					if (event.type !== "phase") return false;
@@ -1312,6 +1313,7 @@ export const skills = {
 			switch: {
 				audio: ["ext:奥特之星/assets/audio/dnsj"],
 				enable: "phaseUse",
+				delay: 0,
 				filter(event, player) {
 					const stat = player.getStat("skill");
 					const usedCount = stat.dnshuijing_switch ?? 0;
@@ -1732,6 +1734,7 @@ export const skills = {
 	},
 	zfbaqi: {
 		enable: "phaseUse",
+		delay: 0,
 		usable: 1,
 		filter(event, player) {
 			return player.getExpansions("zfbaqi_star").length > 0;

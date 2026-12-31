@@ -61,6 +61,7 @@ export const skills = {
 		audio: ["ext:奥特之星/assets/audio/ranjin1", "ext:奥特之星/assets/audio/ranjin2", "ext:奥特之星/assets/audio/ranjin3"],
 		zhuanhuanji: true,
 		direct: true,
+		delay: 0,
 		locked: false,
 		mark: true,
 		marktext: "☯",
@@ -599,56 +600,28 @@ export const skills = {
 			if (!controlResult.control || controlResult.control === "cancel2") return;
 			player.logSkill("wgryanzhao", target);
 			const sourceType = controlResult.control;
-			let damageCards = [];
-			if (sourceType === "牌堆") {
-				damageCards = Array.from(ui.cardPile.childNodes).filter(card => get.tag(card, "damage"));
-			} else {
-				damageCards = Array.from(ui.discardPile.childNodes).filter(card => get.tag(card, "damage"));
-			}
+			const pile = sourceType === "牌堆" ? ui.cardPile : ui.discardPile;
+			const damageCards = Array.from(pile.childNodes).filter(card => get.tag(card, "damage") && target.hasUseTarget(card, true, true));
 			if (!damageCards.length) return;
 			const cardResult = await target
 				.chooseCardButton("焰炤：选择一张伤害牌使用", damageCards, true)
+				.set("filterButton", button => get.player().hasUseTarget(button.link, true, true))
 				.set("ai", button => {
+					const p = get.player();
 					const card = button.link;
-					if (!target.hasUseTarget(card)) return 0;
-					const val = get.value(card, target);
-					const cardName = card.name;
-					if (cardName === "juedou") {
-						const canJuedouEnemy = game.hasPlayer(p => p !== target && get.attitude(target, p) < 0 && lib.filter.targetEnabled2(card, target, p));
-						if (!canJuedouEnemy) return -1;
-						return val + 3;
-					}
-					if (cardName === "sha") {
-						const canShaEnemy = game.hasPlayer(p => p !== target && get.attitude(target, p) < 0 && lib.filter.targetEnabled2(card, target, p));
-						if (!canShaEnemy) return -1;
-						if (card.nature === "fire" || card.nature === "thunder") {
-							if (target.isDamaged()) return val + 10;
-						}
-						return val + 5;
-					}
-					if (cardName === "nanman" || cardName === "wanjian") {
-						const hasShaNoRange = game.hasPlayer(p => p !== target && get.attitude(target, p) < 0);
-						if (!hasShaNoRange) {
-							const canShaAny = game.hasPlayer(p => p !== target && get.attitude(target, p) < 0 && lib.filter.targetEnabled2({ name: "sha" }, target, p));
-							if (!canShaAny) return val + 15;
-						}
-						if (get.attitude(player, target) > 0) {
-							const canJuedouEnemy = game.hasPlayer(p => p !== target && get.attitude(target, p) < 0 && lib.filter.targetEnabled2({ name: "juedou" }, target, p));
-							if (!canJuedouEnemy) return val + 15;
-						}
-						return val;
-					}
-					if (cardName === "huogong") {
-						const canShaEnemy = game.hasPlayer(p => p !== target && get.attitude(target, p) < 0 && lib.filter.targetEnabled2({ name: "sha" }, target, p));
-						if (!canShaEnemy) return val + 10;
-						return val;
-					}
-					return val;
+					const targets = game.filterPlayer(current => p.canUse(card, current, true, true));
+					if (!targets.length) return -Infinity;
+					const effects = targets.map(current => get.effect(current, card, p, p));
+					const value = p.getUseValue(card, true, true);
+					const canHurtEnemy = targets.some((current, index) => get.attitude(p, current) < 0 && effects[index] > 0);
+					if (!canHurtEnemy) return (value > 0 ? Math.min(value, 1) : Math.min(value, Math.max(...effects))) - 2;
+					if (value <= 0) return value - 0.5;
+					return value + 2 + (p.isDamaged() && (get.tag(card, "fireDamage") || get.tag(card, "thunderDamage")) ? 1 : 0);
 				})
 				.forResult();
 			if (!cardResult.bool || !cardResult.links?.length) return;
 			const selectedCard = cardResult.links[0];
-			if (!target.hasUseTarget(selectedCard, true)) return;
+			if (!target.hasUseTarget(selectedCard, true, true)) return;
 			target.setStorage("wgryanzhao_cardid", selectedCard.cardid);
 			target.addTempSkill("wgryanzhao_damage", "phaseAfter");
 			await target.chooseUseTarget(selectedCard, true);
@@ -688,6 +661,7 @@ export const skills = {
 		onremove: true,
 		enable: "phaseUse",
 		direct: true,
+		delay: 0,
 		group: [],
 		filter(event, player) {
 			return player.countCharge() > 0;
@@ -902,6 +876,7 @@ export const skills = {
 				audio: ["ext:奥特之星/assets/audio/fenyun"],
 				enable: "phaseUse",
 				direct: true,
+				delay: 0,
 				locked: false,
 				filter(event, player) {
 					if (player.countCharge() >= player.getMaxCharge()) return false;
@@ -939,27 +914,28 @@ export const skills = {
 		audio: ["ext:奥特之星/assets/audio/xiezou1", "ext:奥特之星/assets/audio/xiezou2"],
 		enable: "phaseUse",
 		direct: true,
+		delay: 0,
 		round: 1,
 		skillAnimation: true,
+		filter(event, player) {
+			return game.hasPlayer(target => target !== player);
+		},
+		filterTarget(card, player, target) {
+			return target !== player;
+		},
+		selectTarget: [1, Infinity],
+		multitarget: true,
+		line: false,
+		prompt: "选择至少一名角色执行额外回合",
 		async content(event, trigger, player) {
-			const targetResult = await player
-				.chooseTarget("选择至少一名角色执行额外回合", [1, Infinity], (card, player, target) => {
-					return target != player;
-				})
-				.set("ai", target => {
-					const att = get.attitude(player, target);
-					if (att <= 0) return 0;
-					return att;
-				})
-				.forResult();
-			if (!targetResult.bool || !targetResult.targets?.length) return;
+			if (!event.targets?.length) return;
 			player.logSkill("zgnxiezou");
 			setTimeout(() => {
 				game.playSkillBgm("zgnxiezou");
 			}, 3000);
 			player.addSkill("zgnxiezou_extra");
 			player.addSkill("zgnxiezou_kill");
-			player.setStorage("zgnxiezou_extra_turns", targetResult.targets.slice());
+			player.setStorage("zgnxiezou_extra_turns", event.targets.slice());
 			player.setStorage("zgnxiezou_extra_turn_index", 0);
 			const evt = event.getParent("phaseUse");
 			if (evt) {
@@ -970,6 +946,9 @@ export const skills = {
 		ai: {
 			order: 3,
 			result: {
+				target(player, target) {
+					return 1;
+				},
 				player(player) {
 					if (!game.hasPlayer(p => p !== player && get.attitude(player, p) > 0)) {
 						return 0;
