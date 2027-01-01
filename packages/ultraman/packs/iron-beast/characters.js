@@ -4,7 +4,7 @@ export const characters = {
 	盖欧扎克: {
 		sex: "none",
 		group: "ji",
-		hp: 4,
+		hp: 5,
 		skills: ["gozkluyou"],
 		names: "null|盖欧扎克",
 		img: "extension/奥特之星/assets/image/盖欧扎克.jpg",

@@ -15,7 +15,7 @@ export const characterAnalysis = {
 	流萤: { output: "A", defense: "C", operation: "B", control: "C", support: "C", development: "C" },
 	奥特之父: { output: "C", defense: "C", operation: "A", control: "C", support: "B", development: "C" },
 	丝柯克: { output: "S", defense: "C", operation: "S", control: "C", support: "C", development: "C" },
-	迪迦: { output: "B", defense: "B", operation: "B", control: "B", support: "C", development: "C" },
+	迪迦: { output: "B", defense: "B", operation: "B", control: "B", support: "B", development: "C" },
 	希卡利: { output: "C", defense: "C", operation: "A", control: "C", support: "C", development: "C" },
 	芙宁娜: { output: "A", defense: "C", operation: "C", control: "C", support: "A", development: "C" },
 	奥特曼: { output: "S", defense: "C", operation: "A", control: "C", support: "C", development: "C" },
@@ -58,13 +58,13 @@ export const characterAnalysis = {
 	盖亚: { output: "B", defense: "B", operation: "A", control: "C", support: "C", development: "C" },
 	月神高斯: { output: "E", defense: "B", operation: "B", control: "C", support: "A", development: "C" },
 	日冕高斯: { output: "A", defense: "C", operation: "B", control: "C", support: "C", development: "C" },
-	宇宙日冕高斯: { output: "B", defense: "B", operation: "A", control: "C", support: "C", development: "C" },
+	宇宙日冕高斯: { output: "B", defense: "C", operation: "S", control: "C", support: "C", development: "C" },
 	日蚀高斯: { output: "A", defense: "C", operation: "B", control: "B", support: "B", development: "C" },
 	未来高斯: { output: "B", defense: "B", operation: "A", control: "A", support: "B", development: "C" },
 	梦比优斯: { output: "B", defense: "B", operation: "B", control: "C", support: "B", development: "B" },
 	无限梦比优斯: { output: "S", defense: "C", operation: "C", control: "A", support: "C", development: "C" },
 	风堇: { output: "B", defense: "C", operation: "C", control: "C", support: "S", development: "C" },
-	盖欧扎克: { output: "B", defense: "C", operation: "B", control: "C", support: "C", development: "B" },
+	盖欧扎克: { output: "B", defense: "C", operation: "C", control: "C", support: "C", development: "A" },
 };
 
 // 评级 → 分数映射（全局唯一评分来源：排行榜与角色分析面板共用，勿在别处重写）
