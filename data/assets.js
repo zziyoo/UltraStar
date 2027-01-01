@@ -174,6 +174,7 @@ export default [
 	"assets/audio/rogue/start.mp3",
 	"assets/curios/starvault_bulwark.png",
 	"assets/events/deep_space_bounty.png",
+	"assets/events/battle_encounter.png",
 	"assets/events/stat_training_ground.png",
 	"assets/events/abyss_rift.png",
 	"assets/events/unknown_lab.png",
