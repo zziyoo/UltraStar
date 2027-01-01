@@ -33,6 +33,7 @@ export default [
 	"assets/image/芙宁娜芙卡洛斯.jpg",
 	"assets/audio/dieaudio/芙宁娜芙卡洛斯.mp3",
 	"assets/audio/拂晓.mp3",
+	"assets/audio/dieaudio/盖欧扎克.mp3",
 	"assets/image/盖亚.jpg",
 	"assets/image/哈基米.jpg",
 	"assets/audio/dieaudio/哈基米.mp3",
