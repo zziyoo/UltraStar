@@ -137,3 +137,109 @@ test("技能熔炉无新候选时可改选，不吞技能也不发失去奖励",
 	click("离开");
 	assert.equal(context.run.pendingEvent, null);
 });
+
+function cyclePlayer(enabled = true) {
+	const history = [{ skill: "cycle_active" }, { skill: "cycle_trigger" }, { skill: "cycle_limited" }];
+	const original = ["cycle_active", "cycle_trigger", "cycle_round", "cycle_limited", "cycle_awake", "cycle_mission", "cycle_lost", "cycle_group"];
+	const owned = original.filter(id => id !== "cycle_lost").concat("cycle_acquired", "cycle_equip", "cycle_group_sub", "cycle_orphan");
+	Object.assign(lib.skill, {
+		cycle_active: { usable: 1 },
+		cycle_trigger: { usable: 2 },
+		cycle_round: { round: 2 },
+		cycle_limited: { limited: true },
+		cycle_awake: { juexingji: true },
+		cycle_mission: { dutySkill: true },
+		cycle_lost: { usable: 1, group: "cycle_orphan" },
+		cycle_orphan: { usable: 1 },
+		cycle_group: { group: "cycle_group_sub" },
+		cycle_group_sub: { usable: 1 },
+		cycle_acquired: { usable: 1 },
+		cycle_equip: { usable: 1 },
+	});
+	const stats = {
+		skill: { cycle_active: 1, cycle_group_sub: 1, cycle_lost: 1, cycle_orphan: 1, cycle_acquired: 1, cycle_equip: 1 },
+		triggerSkill: { cycle_trigger: 2 },
+		card: { sha: 3 },
+	};
+	const restored = [], unmarked = [];
+	get.suit = card => card.suit;
+	get.type2 = card => card.type;
+	get.info = skill => lib.skill[skill];
+	const player = {
+		storage: {
+			rogue_curio: enabled ? { suitCycleRefresh: 1 } : {},
+			cycle_active: { value: 7 }, cycle_round_roundcount: 3, temp_ban_cycle_active: true,
+			cycle_limited: true, cycle_awake: [1, 2], cycle_mission: true,
+		},
+		awakenedSkills: ["cycle_limited", "cycle_awake", "cycle_mission"],
+		getStockSkills: () => original.slice(),
+		getSkills: () => owned.slice(),
+		getStat: key => stats[key],
+		getHistory: () => history,
+		unmarkSkill: name => unmarked.push(name),
+		restoreSkill(name) {
+			restored.push(name);
+			this.awakenedSkills = this.awakenedSkills.filter(id => id !== name);
+			if (this.storage[name] === true) this.storage[name] = false;
+		},
+		addTip() {},
+	};
+	return { player, stats, history, restored, unmarked };
+}
+
+const cycleSuits = ["heart", "diamond", "spade", "club"];
+async function playCycle(player, types, suits = cycleSuits) {
+	for (let i = 0; i < types.length; i++) {
+		await fire(player, "useCard", { card: { suit: suits[i], type: types[i] } });
+	}
+}
+
+for (const types of [["basic", "basic", "trick", "equip"], ["basic", "trick", "trick", "equip"], ["basic", "trick", "equip", "equip"]]) {
+	test(`四象轮转：${types.join(" ")} 与正确花色共同触发，原有历史与其他技能数据保留`, async () => {
+		const { player, stats, history, restored, unmarked } = cyclePlayer();
+		await playCycle(player, types.slice(0, 3), cycleSuits.slice(0, 3));
+		assert.equal(stats.skill.cycle_active, 1);
+		await fire(player, "phaseBegin", {});
+		await playCycle(player, [types[3]], ["club"]);
+		assert.equal(stats.skill.cycle_active ?? 0, 0);
+		assert.equal(stats.skill.cycle_group_sub ?? 0, 0);
+		assert.equal(stats.triggerSkill.cycle_trigger ?? 0, 0);
+		assert.equal(player.storage.cycle_round_roundcount, undefined);
+		assert.deepEqual(unmarked, ["cycle_round_roundcount"]);
+		assert.deepEqual(restored.sort(), ["cycle_awake", "cycle_limited"]);
+		assert.deepEqual(player.awakenedSkills, ["cycle_mission"]);
+		assert.deepEqual(player.storage.cycle_active, { value: 7 });
+		assert.deepEqual(player.storage.cycle_awake, [1, 2]);
+		assert.equal(player.storage.temp_ban_cycle_active, true);
+		assert.equal(stats.skill.cycle_lost, 1);
+		assert.equal(stats.skill.cycle_orphan, 1);
+		assert.equal(stats.skill.cycle_acquired, 1);
+		assert.equal(stats.skill.cycle_equip, 1);
+		assert.deepEqual(stats.card, { sha: 3 });
+		assert.equal(player.getHistory("useSkill"), history);
+		assert.equal(history.length, 3);
+	});
+}
+
+test("四象轮转：错误花色、错误类型、无花色都不得触发；滑动后正确序列可重复触发", async () => {
+	const { player, stats } = cyclePlayer();
+	await playCycle(player, ["basic", "equip", "trick", "equip"]);
+	assert.equal(stats.skill.cycle_active, 1);
+	await playCycle(player, ["basic", "trick", "equip", "equip"], ["heart", "diamond", "club", "spade"]);
+	assert.equal(stats.skill.cycle_active, 1);
+	await playCycle(player, ["basic", "trick", "equip", "equip"], ["heart", "none", "spade", "club"]);
+	assert.equal(stats.skill.cycle_active, 1);
+	await playCycle(player, ["basic", "trick", "equip", "equip"]);
+	assert.equal(stats.skill.cycle_active ?? 0, 0);
+	stats.skill.cycle_active = 1;
+	await playCycle(player, ["basic", "trick", "equip", "equip"]);
+	assert.equal(stats.skill.cycle_active ?? 0, 0);
+});
+
+test("四象轮转：未持有不生效，史诗登记与文案正确", async () => {
+	const { player, stats } = cyclePlayer(false);
+	await playCycle(player, ["basic", "basic", "trick", "equip"]);
+	assert.equal(stats.skill.cycle_active, 1);
+	assert.equal(curios.suit_cycle?.rarity, "epic");
+	assert.equal(curios.suit_cycle.effect.suitCycleRefresh, 1);
+});

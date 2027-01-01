@@ -341,6 +341,15 @@ export const curios = {
 		priceMultiplier: 1,
 		effect: { battleTempSkill: 1 },
 	},
+	suit_cycle: {
+		id: "suit_cycle",
+		name: "四象轮转",
+		description: "四象循序，轮转不息。星轨重临，而往事未改。",
+		image: "extension/奥特之星/assets/curios/suit_cycle.png",
+		rarity: "epic",
+		priceMultiplier: 1,
+		effect: { suitCycleRefresh: 1 },
+	},
 };
 
 export const CURIOSITY_RARITY = {

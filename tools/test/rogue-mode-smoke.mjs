@@ -4264,7 +4264,7 @@ await check("战斗接入：奇物在建局时挂 rogue_curio 并写入效果总
 		// 三件老的 + 三件上一轮的战斗内奇物 + 两件本轮新增（濒死回响 / 击杀成长）：新键必须照样流到 storage。
 		// battle.js 以前是逐个键手写这张表，漏一个键就是「技能挂上了但数值全是 0」——
 		// 逻辑层测试自己往 storage 塞数所以照绿，只有这条真机链路的用例拦得住
-		curios: ["energy_core", "lucky_stone", "broken_watch", "berserker_badge", "blood_rage_core", "counter_amulet", "echo_bell", "broken_crown"],
+		curios: ["energy_core", "lucky_stone", "broken_watch", "berserker_badge", "blood_rage_core", "counter_amulet", "echo_bell", "broken_crown", "suit_cycle"],
 		// 能量核心升到史诗：战斗总表要按当前品质给 +4，而不是初始的 +1
 		curioQuality: { energy_core: "epic", blood_rage_core: "rare", counter_amulet: "epic", broken_crown: "epic" },
 		currentBattle: {
@@ -4304,8 +4304,9 @@ await check("战斗接入：奇物在建局时挂 rogue_curio 并写入效果总
 			highDamageReduce: 0,
 			highDamageDraw: 0,
 			battleTempSkill: 0,
+			suitCycleRefresh: 1,
 		}),
-		"storage 按当前品质写满每一张战斗内键（史诗能量核心 +4；稀有血怒核心带体力闸门与牌伤害 +1；史诗反击护符走本局那档；回响之铃的概率键要保留小数 0.5；史诗破碎王冠走「上限 +2 / 回复至上限 / 补摸至上限」；幸运石是结算类不进 storage；故人的心这一场没带所以筹码键是 0；本轮新增的星穹壁垒/万象武装匣键也按 0 写满）"
+		"storage 按当前品质写满每一张战斗内键（史诗能量核心 +4；稀有血怒核心带体力闸门与牌伤害 +1；史诗反击护符走本局那档；回响之铃的概率键要保留小数 0.5；史诗破碎王冠走「上限 +2 / 回复至上限 / 补摸至上限」；幸运石是结算类不进 storage；故人的心这一场没带所以筹码键是 0；星穹壁垒/万象武装匣键按 0 写满；四象轮转为 1）"
 	);
 	assertEqual(lib.hookmap.phaseBegin, true, "额外出牌阶段时机已登记");
 	assertEqual(lib.hookmap.phaseDrawBegin2, true, "摸牌时机已登记");
@@ -4330,11 +4331,12 @@ await check("战斗接入：奇物在建局时挂 rogue_curio 并写入效果总
 		"血怒核心（稀有）", "体力低于体力上限的一半（向上取整）时，你使用的牌无法被响应，且此牌造成的伤害 +1",
 		"反击护符（史诗）", "当你受到伤害后，本局游戏你造成的伤害 +1",
 		"回响之铃（普通）", "当你进入濒死状态时，有 50% 的概率获得本局游戏你使用过且位于弃牌堆的牌",
-		"破碎王冠（史诗）", "你杀死一名角色后，你增加 2 点体力上限并回复体力至上限，然后摸牌至体力上限"]) {
+		"破碎王冠（史诗）", "你杀死一名角色后，你增加 2 点体力上限并回复体力至上限，然后摸牌至体力上限",
+		"四象轮转（史诗）", "花色依次为♥♦♠♣"]) {
 		assert(curioText.includes(token), `奇物面板应显示「${token}」：${curioText.slice(0, 600)}`);
 	}
 	assertEqual(nodesWithClass("wm-rogue-stat-panel").length, 1, "奇物面板复用属性面板的版式");
-	assertEqual(nodesWithClass("wm-rogue-stat-detail").length, 8, "八件奇物各一行");
+	assertEqual(nodesWithClass("wm-rogue-stat-detail").length, 9, "九件奇物各一行");
 	// 分两组：战斗里真生效的与结算才生效的分开，别让人以为诅咒金币/循环按钮这局马上能吃到
 	const splitAt = curioText.indexOf("结算时生效");
 	assert(curioText.includes("战斗内生效") && splitAt > 0, `两组标题都要在：${curioText.slice(0, 400)}`);
@@ -4343,6 +4345,7 @@ await check("战斗接入：奇物在建局时挂 rogue_curio 并写入效果总
 	assert(curioText.indexOf("狂战徽章") < splitAt, `狂战徽章是战斗内生效的：${curioText.slice(0, 400)}`);
 	assert(curioText.indexOf("回响之铃") < splitAt, `回响之铃是战斗内生效的：${curioText.slice(0, 400)}`);
 	assert(curioText.indexOf("破碎王冠") < splitAt, `破碎王冠是战斗内生效的：${curioText.slice(0, 400)}`);
+	assert(curioText.indexOf("四象轮转") < splitAt, "四象轮转是战斗内生效的");
 	assert(curioText.indexOf("幸运石") > splitAt, `幸运石只有结算加成，不该出现在战斗组：${curioText.slice(0, 400)}`);
 	common.closeScreen();
 	return "rogue_curio + storage 十九键全量 + 战斗/结算分组";

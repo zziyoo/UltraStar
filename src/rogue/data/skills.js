@@ -136,7 +136,7 @@ export const helpers = {
 				return player.hp < 1 && (beltReady || echoReady);
 			}
 			if (triggername === "useCard") {
-				return (storage.dyingRecallChance || 0) > 0 || ((storage.unrespondable || 0) > 0 && (!((storage.unrespondableLowHp || 0) > 0) || player.hp < Math.ceil(player.maxHp / 2)));
+				return (storage.suitCycleRefresh || 0) > 0 || (storage.dyingRecallChance || 0) > 0 || ((storage.unrespondable || 0) > 0 && (!((storage.unrespondableLowHp || 0) > 0) || player.hp < Math.ceil(player.maxHp / 2)));
 			}
 			if (triggername === "die") {
 				return event.player !== player && (storage.killGainMaxHp || 0) > 0;
@@ -220,6 +220,48 @@ export const helpers = {
 					if (get.itemtype(used) === "card") {
 						const ledger = player.rogueCurioUsedCards ?? (player.rogueCurioUsedCards = []);
 						if (!ledger.includes(used)) ledger.push(used);
+					}
+				}
+				if ((storage.suitCycleRefresh || 0) > 0) {
+					const suit = get.suit(trigger.card, player);
+					const type = get.type2(trigger.card, player);
+					const recent = [...(player.storage.rogue_curio_cycle ?? []), [suit, type]].slice(-4);
+					player.storage.rogue_curio_cycle = recent;
+					const symbols = { heart: "♥", diamond: "♦", spade: "♠", club: "♣" };
+					const types = { basic: "基", trick: "锦", equip: "装" };
+					player.addTip?.("rogue_curio_cycle", "四象 " + recent.map(([s, t]) => (symbols[s] ?? "?") + (types[t] ?? "?")).join(" "));
+					if (recent.map(([s]) => s).join(",") === "heart,diamond,spade,club" &&
+						["basic,basic,trick,equip", "basic,trick,trick,equip", "basic,trick,equip,equip"].includes(recent.map(([, t]) => t).join(","))) {
+						const owned = new Set(game.expandSkills(player.getSkills("invisible", false, false)));
+						const roots = player.getStockSkills(true, true, true).filter(id => owned.has(id));
+						const skills = game.expandSkills(roots).filter(id => owned.has(id));
+						const refreshed = [];
+						for (const id of skills) {
+							const info = lib.skill[id];
+							if (!info) continue;
+							let changed = false;
+							if (info.usable !== undefined) {
+								for (const key of ["skill", "triggerSkill"]) {
+									const stat = player.getStat(key);
+									if ((stat?.[id] ?? 0) > 0) {
+										delete stat[id];
+										changed = true;
+									}
+								}
+							}
+							if (info.round && Number.isFinite(player.storage[id + "_roundcount"])) {
+								delete player.storage[id + "_roundcount"];
+								player.unmarkSkill(id + "_roundcount");
+								changed = true;
+							}
+							if ((info.limited || info.juexingji) && player.awakenedSkills.includes(id)) {
+								player.restoreSkill(id);
+								changed = true;
+							}
+							if (changed) refreshed.push(id);
+						}
+						game.log(player, "触发了", "#g【四象轮转】");
+						if (refreshed.length) game.log(player, "刷新了", "#g" + refreshed.map(id => `【${get.translation(id)}】`).join("、"), "的使用次数");
 					}
 				}
 			} else if (event.triggername === "die") {

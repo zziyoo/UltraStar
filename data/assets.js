@@ -121,6 +121,7 @@ export default [
 	"assets/audio/anchao.mp3",
 	"assets/audio/anchao1.mp3",
 	"assets/curios/armory_cache.png",
+	"assets/curios/suit_cycle.png",
 	"assets/audio/as.mp3",
 	"assets/audio/atm.mp3",
 	"assets/equipment/atpf.png",

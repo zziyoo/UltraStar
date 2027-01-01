@@ -37,7 +37,7 @@ export const CURIOSITY_EFFECT_KEYS = [
 	"lockSkillShop", "lockCurioShop",
 	"skillSacrifice",
 	"highDamageMin", "highDamageReduce", "highDamageDraw",
-	"battleTempSkill",
+	"battleTempSkill", "suitCycleRefresh",
 ];
 
 /**
@@ -56,7 +56,7 @@ export const CURIOSITY_BATTLE_KEYS = [
 	// 星穹壁垒：主键 highDamageReduce 出整句，阈值与摸牌数是配套键
 	"highDamageMin", "highDamageReduce", "highDamageDraw",
 	// 万象武装匣：临时装备位由 battle.js 在建局时落地，这里只负责面板显示与效果叠加
-	"battleTempSkill",
+	"battleTempSkill", "suitCycleRefresh",
 ];
 
 /**
@@ -238,6 +238,7 @@ const EFFECT_TEXT = {
 	},
 	// 万象武装匣：数值就是临时装备位的个数；句子按数据生成，以后加临时位不用回来改文案
 	battleTempSkill: value => `每场战斗开始时，随机将背包中${value > 1 ? `${value} 个` : "一个"}未装备的技能临时装备（不占用装备位）`,
+	suitCycleRefresh: () => "当你最近使用的四张牌的花色依次为♥♦♠♣，且类型依次为基本牌、锦囊牌、装备牌（其中一种类型连续出现两次）时，刷新你武将牌上技能的使用次数，保留已发动记录与其他技能数据",
 };
 
 /**

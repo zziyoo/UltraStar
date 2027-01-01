@@ -957,6 +957,7 @@ check("奇物机制技：战斗内效果键都有承载时机，机制技随模�
 		unrespondable: "damageBegin1",
 		// 回响之铃在濒死时机回收、破碎王冠靠「来源是死者的 die」认击杀
 		dyingRecallChance: "dying",
+		suitCycleRefresh: "useCard",
 		killGainMaxHp: "die",
 		killHeal: "die",
 	};
