@@ -3,6 +3,7 @@
 // 自定义阵亡音频的台词键在文件名之后追加 ":die"。
 // 新增台词统一写进此对象，随包自动注册进 lib.translate
 const voices = {
+	"#ext:奥特之星/assets/audio/bingfu": "叮！",
 	"#ext:奥特之星/assets/audio/dieaudio/佐菲:die": "无敌的佐菲倒下了。",
 	"#ext:奥特之星/assets/audio/dieaudio/奈克瑟斯:die": "啊！",
 	"#ext:奥特之星/assets/audio/dieaudio/希卡利:die": "啊！",

@@ -22,14 +22,15 @@ const pkg = buildPackage();
 const prefix = "#ext:奥特之星/assets/audio/";
 const voices = Object.fromEntries(Object.entries(pkg.character.translate).filter(([name]) => name.startsWith(prefix)));
 Object.assign(lib.translate, voices);
-test("音频清单中除背景音乐、彩蛋与待补冰斧之外的台词均已登记", () => {
-	const excluded = new Set([...Object.values(bgm).flat(), "rogue/start.mp3", "bingfu.mp3"]);
+test("音频清单中除背景音乐与彩蛋之外的台词均已登记", () => {
+	const excluded = new Set([...Object.values(bgm).flat(), "rogue/start.mp3"]);
 	const files = assets.filter(f => f.startsWith("assets/audio/") && f.endsWith(".mp3"))
 		.map(f => f.slice("assets/audio/".length)).filter(f => !excluded.has(f) && !f.startsWith("easteregg/"));
 	const expected = files.map(f => prefix + f.slice(0, -4) + (f.startsWith("dieaudio/") ? ":die" : ""));
 	expected.push(prefix + "guanglun:die");
 	assert.deepEqual(Object.keys(voices).sort(), expected.sort());
 	assert.ok(Object.values(voices).every(text => typeof text === "string" && text.trim()));
+	assert.equal(voices[prefix + "bingfu"], "叮！");
 });
 test("ChatGPT娘阵亡音频及巴尔坦星人共用光轮音效正确登记", () => {
 	assert.deepEqual(pkg.character.character.ChatGPT娘.dieAudios, ["ext:奥特之星/assets/audio/dieaudio/ChatGPT娘.mp3"]);
