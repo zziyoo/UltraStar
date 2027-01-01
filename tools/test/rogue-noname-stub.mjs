@@ -46,6 +46,8 @@ export function resetState() {
 	lib.skill.globalmap = {};
 	lib.hook.globalskill = {};
 	ui.dialogs.length = 0;
+	ui.controls.length = 0;
+	ui.arena.classList.remove("choose-character");
 	ui.lastDialog = null;
 	game.players.length = 0;
 	game.dead.length = 0;
@@ -932,6 +934,8 @@ export const ui = {
 			const filter = args.find(arg => typeof arg === "function");
 			const dialog = createDialog("hidden");
 			dialog.__noclick = args.find(arg => typeof arg === "boolean");
+			dialog.__characterDialogArgs = args.slice();
+			log({ type: "characterDialog.create", dialog });
 			dialog.classList.add("character");
 			const searcher = ui.create.div(".searcher.caption", dialog.content);
 			searcher.__html = "支持正则搜索和技能搜索";
@@ -990,9 +994,14 @@ export const ui = {
 		},
 		cardsAsync: () => {},
 		control(label, func) {
-			const node = createDiv(".control", label, ui.arena);
+			const node = createDiv(".control", label === "cancel" ? "取消" : label, ui.arena);
 			node.listen(func);
 			ui.controls.push(node);
+			node.close = () => {
+				const index = ui.controls.indexOf(node);
+				if (index >= 0) ui.controls.splice(index, 1);
+				node.remove();
+			};
 			return node;
 		},
 	},

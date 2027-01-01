@@ -6,15 +6,14 @@
 // 网格版式会被 #window 作用域的主题样式压掉（真机试过 class 与内联两轮），
 // 浮层挂在 document.body 上、样式独立，是仓库里 src/ui/overlay.js 已验证过的做法。
 
-import { lib, ui, get, _status } from "../../../../../noname.js";
-import { CURRENCIES, CHARACTER_PICKER_PAGE_SIZE, CHALLENGE_TOTAL_LEVELS, CURRENCY_LABEL, LIBRARY_TEXT, RUN_MODE, RUN_MODE_LABEL, SKILL_SLOTS, SLOT_COUNT, STAT_IDS } from "../config.js";
+import { lib, ui, get, game, _status } from "../../../../../noname.js";
+import { CURRENCIES, CHALLENGE_TOTAL_LEVELS, CURRENCY_LABEL, LIBRARY_TEXT, RUN_MODE, RUN_MODE_LABEL, SKILL_SLOTS, SLOT_COUNT, STAT_IDS } from "../config.js";
 import { stats } from "../data/stats.js";
 import { bindTap } from "../../ui/overlay.js";
 import {
 	addButton,
 	addDisabledButton,
 	addGap,
-	addLine,
 	addOverlayButton,
 	adoptScreen,
 	currentScreenNode,
@@ -203,18 +202,26 @@ function buildSlotCard(api, index) {
 		event?.stopPropagation?.();
 		removeSlot(api, index);
 	});
-	bindOverlayTap(card, () => api.enter(index));
+	bindOverlayTap(card, () => {
+		discardPreparedCharacterDialog();
+		api.enter(index);
+	});
 	return card;
 }
 
 function renderSlots(api) {
+	discardPreparedCharacterDialog();
 	const wide = !get.is.phoneLayout();
 	// openOverlay 返回居中层（stage），面板靠 CSS 的 margin:auto 居中，不再用 JS 算像素边距
 	const stage = openOverlay(wide ? "" : "wm-rogue-narrow");
 	const panel = ui.create.div(".wm-rogue-panel", stage);
 	const layout = sizeSlotPage(panel, wide);
-	buildTitlebar(panel, "存档记录", () => api.leaveMode());
+	buildTitlebar(panel, "存档记录", () => {
+		discardPreparedCharacterDialog();
+		api.leaveMode();
+	});
 	panel.appendChild(buildSlotTable(api, layout));
+	if (api.slots.some((run, index) => !run && !api.isReadOnly(index))) scheduleCharacterDialog(api.getRoster);
 }
 
 /**
@@ -253,6 +260,7 @@ export function showRunModeChoice(api) {
 		extra: best ? `最高记录：第 ${best.level} 关（${translateCharacter(best.characterId)}）` : "最高记录：暂无",
 		onPick: () => api.pickMode(RUN_MODE.endless),
 	});
+	scheduleCharacterDialog(api.getRoster);
 }
 
 function buildModeCard(parent, info) {
@@ -269,50 +277,29 @@ function buildModeCard(parent, info) {
 	return card;
 }
 
-/**
- * 新建：选角色。直接用本体的 characterDialog——它自带拼音/势力/收藏筛选条、
- * 「支持正则搜索和技能搜索」搜索框与分页，和本体选将界面一致。
- * 保留本体原生武将按钮及技能简介（noclick=false）。当前没有 Player/选牌事件，
- * 只替换确认选将的点击监听，长按、右键及筛选行为仍由本体负责。
- */
-export function showCharacterChoice(api, roster) {
-	if (!roster.length) {
-		const content = openScreen("选择角色");
-		addDisabledButton("没有可选角色", content, "角色候选为空：请检查扩展角色包是否开启");
-		addGap(content);
-		addButton(LIBRARY_TEXT.back, content, () => api.cancel());
-		return;
-	}
+let preparedPicker = null;
+let warmGeneration = 0;
 
-	// 本体 characterDialog 会同步构建全量武将按钮。先让加载提示有机会绘制，
-	// 避免点击玩法后画面冻结在旧页面；若玩家返回，则不再构建已取消的选将页。
-	if (typeof requestAnimationFrame === "function") {
-		const loading = openScreen("选择角色");
-		addLine(loading, "正在加载武将…");
-		addButton(LIBRARY_TEXT.back, loading, () => api.cancel());
-		const screen = currentScreenNode();
-		requestAnimationFrame(() => setTimeout(() => {
-			if (currentScreenNode() === screen) openCharacterDialog(api, roster);
-		}, 0));
-		return;
-	}
-	openCharacterDialog(api, roster);
+function characterDialogKey(roster) {
+	return JSON.stringify([
+		roster, lib.config.showMax_character_number, lib.config.character_dialog_tool,
+		lib.config.banned, lib.config.characters, lib.config.all?.characters,
+		lib.config.mode, lib.config.touchscreen, lib.config.filternode_button,
+		get.is.phoneLayout(), game.layout, get.mode?.(),
+	]);
 }
 
-function openCharacterDialog(api, roster) {
-	const allowed = new Set(roster);
-	const dialog = ui.create.characterDialog(id => !allowed.has(id), false);
-	dialog.classList.add("fullwidth");
-	dialog.classList.add("fullheight");
-	adoptScreen(dialog);
+function discardPreparedCharacterDialog() {
+	warmGeneration++;
+	preparedPicker = null;
+}
 
-	const caption = addLine(dialog.content, `点击武将即完成选择，长按或右键查看技能（共 ${roster.length} 名可选）`);
-	const back = addButton(LIBRARY_TEXT.back, dialog.content, () => api.cancel());
-	// 说明与返回挪到最前面：贴在几百张武将牌后面会掉出滚动区，看不见也点不到
-	dialog.content.insertBefore(back, dialog.content.firstChild);
-	dialog.content.insertBefore(caption, dialog.content.firstChild);
+function createCharacterDialog(roster) {
+	const allowed = new Set(roster);
+	const dialog = ui.create.characterDialog("heightset", id => !allowed.has(id), false);
+	let api = null;
+	let used = false;
 	for (const button of dialog.buttons) {
-		// 本体 click.button 依赖当前游戏事件；移除它，但保留 setIntro 所绑定的长按/右键。
 		const eventName = lib.config.touchscreen ? "touchend" : "click";
 		if (ui.click?.button) button.removeEventListener(eventName, ui.click.button);
 		let inspected = false;
@@ -325,41 +312,76 @@ function openCharacterDialog(api, roster) {
 			button.addEventListener("touchstart", () => { inspected = false; });
 		}
 		button.listen(event => {
-			if (inspected || _status.dragged || _status.longpressed || _status.touchpopping || _status.justdragged ||
+			if (!api || used || currentScreenNode() !== dialog || !allowed.has(button.link) ||
+				inspected || _status.dragged || _status.longpressed || _status.touchpopping || _status.justdragged ||
 				_status.draggingtouchdialog || ui.intro || event?.button > 0) return;
 			event?.stopPropagation?.();
+			used = true;
 			api.pickCharacter(button.link);
 		});
 	}
-	fitCharacterPage(dialog, CHARACTER_PICKER_PAGE_SIZE);
+	return {
+		dialog,
+		bind(nextApi) { api = nextApi; },
+		unbind() { api = null; },
+		cancel() {
+			if (api && !used && currentScreenNode() === dialog) api.cancel();
+		},
+	};
 }
 
-/**
- * 放开选将页每页的武将牌张数。
- * 本体的分页只认配置 showMax_character_number（这台机器上是 10），一页摊成几行取决于窗口多宽，
- * 超出当前页的牌只是被加上 .nodisplay——所以光把窗口拉高刷不出多余的行，必须改每页张数。
- * 页码组件拿不到也要把显隐放开：显隐是玩家看得见的部分，页码条只是数字。
- */
-function fitCharacterPage(dialog, pageSize) {
-	const counts = dialog.paginationMaxCount;
-	const perPage = counts?.get?.("character") ?? 0;
-	// 本体没分页（配置为 0）时全部牌本来就可见；它给的张数已够多也不用改
-	if (perPage <= 0 || perPage >= pageSize) {
+function scheduleCharacterDialog(getRoster) {
+	if (typeof getRoster !== "function") return;
+	const generation = ++warmGeneration;
+	const screen = currentScreenNode();
+	const prepare = () => {
+		if (generation !== warmGeneration || currentScreenNode() !== screen) return;
+		const roster = getRoster();
+		if (!roster.length) return;
+		const key = characterDialogKey(roster);
+		if (preparedPicker?.key === key && preparedPicker.factory === ui.create.characterDialog) return;
+		try {
+			preparedPicker = { key, factory: ui.create.characterDialog, picker: createCharacterDialog(roster) };
+		} catch (error) {
+			preparedPicker = null;
+			console.warn("[rogue] 选将预构建失败，将在打开时重试", error);
+		}
+	};
+	if (typeof requestIdleCallback === "function") {
+		requestIdleCallback(prepare);
+	} else if (typeof requestAnimationFrame === "function") {
+		requestAnimationFrame(() => setTimeout(prepare, 0));
+	} else {
+		setTimeout(prepare, 0);
+	}
+}
+
+export function showCharacterChoice(api, roster) {
+	if (!roster.length) {
+		discardPreparedCharacterDialog();
+		const content = openScreen("选择角色");
+		addDisabledButton("没有可选角色", content, "角色候选为空：请检查扩展角色包是否开启");
+		addGap(content);
+		addButton(LIBRARY_TEXT.back, content, () => api.cancel());
 		return;
 	}
-	const buttonsNode = dialog.content.querySelector(".buttons");
-	const pager = buttonsNode ? dialog.paginationMap?.get?.(buttonsNode) : null;
-	const data = pager?.state?.data?.length ? pager.state.data : dialog.buttons;
-	counts.set("character", pageSize);
-	if (pager) {
-		// setTotalPageCount 只重置页码并重画页码条，卡片显隐要自己按新的一页张数过一遍（当前是第一页）
-		pager.setTotalPageCount(Math.ceil(data.length / pageSize));
-	} else {
-		console.warn("[rogue] 没拿到选将页的分页组件：已放开当前页，页码条数字仍是本体算的");
-	}
-	for (let i = 0; i < data.length; i++) {
-		data[i].classList[i < pageSize ? "remove" : "add"]("nodisplay");
-	}
+
+	const key = characterDialogKey(roster);
+	const cached = preparedPicker?.key === key && preparedPicker.factory === ui.create.characterDialog
+		? preparedPicker.picker : null;
+	discardPreparedCharacterDialog();
+	const picker = cached ?? createCharacterDialog(roster);
+	const { dialog } = picker;
+	const hadClass = ui.arena.classList.contains("choose-character");
+	let cancel;
+	picker.bind(api);
+	ui.arena.classList.add("choose-character");
+	adoptScreen(dialog, "character-picker", () => {
+		picker.unbind();
+		cancel?.close();
+		if (!hadClass) ui.arena.classList.remove("choose-character");
+	});
+	cancel = ui.create.control("cancel", () => picker.cancel());
 }
 
 export { renderSlots };

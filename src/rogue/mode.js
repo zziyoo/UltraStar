@@ -119,6 +119,7 @@ function leaveMode() {
 function slotsApi() {
 	return {
 		slots: context.slots,
+		getRoster,
 		isReadOnly: index => context.readOnlySlots.has(index),
 		enter(index) {
 			const run = cloneRun(context.slots[index], skillGate);
@@ -162,6 +163,7 @@ function slotsApi() {
 
 function draftApi(index) {
 	return {
+		getRoster,
 		/** 无尽历史最高记录（独立存储，删档不清） */
 		best: context.best,
 		/** 闯关历史最高金币/经验（独立存储，删档不清；没通过过就是 null，界面不显示） */

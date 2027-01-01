@@ -471,15 +471,19 @@ await check("新建：选玩法→选角色→立即保存六槽", async () => {
 	return `槽1 ${run.characterId}`;
 });
 
-await check("选将页：说明与返回排在内容最前", () => {
+await check("选将页：原生 heightset 与底部取消，长按不误选", () => {
 	freshWorld();
 	session();
 	click("空存档");
 	click("无尽模式");
 	const dialog = common.currentScreenNode();
-	assert(textOf(dialog.content.children[0]).includes("点击武将即完成选择"), `说明行应在最前面：${textOf(dialog.content.children[0])}`);
-	assertEqual(textOf(dialog.content.children[1]), "返回", "返回紧随其后");
+	assert(dialog.__characterDialogArgs.includes("heightset"), "必须采用与本体自由选将相同的原生 heightset");
+	assert(!dialog.classList.contains("fullwidth") && !dialog.classList.contains("fullheight"), "不得覆盖原生选将窗口尺寸");
+	assert(ui.arena.classList.contains("choose-character"), "保留本体选将场景样式");
 	assertEqual(dialog.__noclick, false, "原生选将必须保留技能简介与长按");
+	assert(textOf(dialog.content.children[0]).includes("支持正则"), "搜索与筛选应位于原生位置");
+	const cancel = ui.controls.find(node => textOf(node) === "取消");
+	assert(cancel, "底部必须有原生取消控件");
 	try {
 		stub._status.longpressed = true;
 		click("迪迦");
@@ -488,13 +492,14 @@ await check("选将页：说明与返回排在内容最前", () => {
 		stub._status.longpressed = false;
 	}
 	click("迪迦");
-	return "说明与返回置顶 / 保留原生简介 / 长按不误选";
+	assert(!ui.arena.classList.contains("choose-character"), "选将结束必须恢复场景样式");
+	assert(!ui.controls.includes(cancel), "选将结束必须关闭原生取消控件");
+	return "原生窗口布局 / 保留简介 / 长按不误选 / 生命周期清理";
 });
 
-await check("选将页：每页张数放开到配置的 24 张", () => {
+await check("选将页：分页完全遵守本体配置", () => {
 	freshWorld();
 	session();
-	// 这台机器上本体配置 showMax_character_number = 10：一页只给 10 张，多出来的只是被加了 .nodisplay
 	lib.config.showMax_character_number = 10;
 	for (let i = 0; i < 59; i++) {
 		lib.character[`测试将${i}`] = [4, "custom", 0, [], 1];
@@ -503,15 +508,97 @@ await check("选将页：每页张数放开到配置的 24 张", () => {
 	click("闯关模式");
 	const dialog = common.currentScreenNode();
 	const expectedTotal = battleModule.getRoster().length;
-	assertEqual(dialog.buttons.length, expectedTotal, `候选总数应与可用名单一致（桩基础角色 + 关卡配置池角色 + 59 个测试角色 = ${expectedTotal}）`);
-	assertEqual(dialog.paginationMaxCount.get("character"), cfg.CHARACTER_PICKER_PAGE_SIZE, "每页张数应放开");
-	assertEqual(dialog.buttons.filter(button => !button.classList.contains("nodisplay")).length, cfg.CHARACTER_PICKER_PAGE_SIZE, "第一页显示 24 张");
+	assertEqual(dialog.buttons.length, expectedTotal, "候选总数应与可用名单一致");
+	assertEqual(dialog.paginationMaxCount.get("character"), 10, "不得扩展强制修改每页张数");
+	assertEqual(dialog.buttons.filter(button => !button.classList.contains("nodisplay")).length, 10, "第一页显示本体配置的10张");
 	const pager = dialog.paginationMap.get(dialog.content.querySelector(".buttons"));
-	assertEqual(pager.state.totalPageCount, Math.ceil(expectedTotal / cfg.CHARACTER_PICKER_PAGE_SIZE), `页数应重算：${pager.state.totalPageCount}`);
+	assertEqual(pager.state.totalPageCount, Math.ceil(expectedTotal / 10), "页数必须原生计算");
 	assertEqual(pager.state.pageNumber, 1, "回到第一页");
 	lib.config.showMax_character_number = 0;
 	click("迪迦");
-	return "每页 24 张 / 3 页";
+	return "保留本体分页";
+});
+
+await check("选将页：存档页空闲预构建，点击玩法不重建且取消后清理", () => {
+	const priorIdle = globalThis.requestIdleCallback;
+	const pending = [];
+	globalThis.requestIdleCallback = callback => { pending.push(callback); return pending.length; };
+	try {
+		freshWorld();
+		session();
+		assert(pending.length > 0, "显示存档页后安排空闲预构建");
+		pending.shift()();
+		const builds = log.filter(entry => entry.type === "characterDialog.create");
+		assertEqual(builds.length, 1, "点击玩法前已构建原生选将");
+		const prepared = builds[0].dialog;
+		assert(!prepared.__opened, "预构建不应提前打开对话框");
+		click("空存档");
+		click("无尽模式");
+		assertEqual(common.currentScreenNode(), prepared, "直接打开预构建的原生选将");
+		assertEqual(log.filter(entry => entry.type === "characterDialog.create").length, 1, "点击玩法不重复构建");
+		const cancel = ui.controls.find(node => textOf(node) === "取消");
+		clickNode(cancel);
+		assert(!ui.arena.classList.contains("choose-character"), "取消必须退出原生选将样式");
+		assert(!ui.controls.includes(cancel), "取消控件必须清理");
+		assert(screenText().includes("存档记录"), "取消仍返回存档页");
+		clickNode(prepared.buttons[0]);
+		assert(!lib.storage.rogueSlots?.[0], "旧选将窗口不能继续创档");
+	} finally {
+		if (priorIdle === undefined) delete globalThis.requestIdleCallback;
+		else globalThis.requestIdleCallback = priorIdle;
+	}
+	return "预构建一次，取消与旧点击安全";
+});
+
+await check("选将页：预构建后候选或配置变化则重新按本体构建", () => {
+	const priorIdle = globalThis.requestIdleCallback;
+	const pending = [];
+	globalThis.requestIdleCallback = callback => { pending.push(callback); return pending.length; };
+	try {
+		freshWorld();
+		session();
+		assert(pending.length > 0, "应预构建");
+		pending.shift()();
+		const first = log.filter(entry => entry.type === "characterDialog.create")[0].dialog;
+		lib.character["新增测试将"] = { hp: 4, maxHp: 4, skills: [] };
+		lib.config.showMax_character_number = 7;
+		click("空存档");
+		click("无尽模式");
+		const dialog = common.currentScreenNode();
+		assert(dialog !== first, "候选或配置改变时不得复用旧对话框");
+		assert(dialog.buttons.some(button => button.link === "新增测试将"), "新候选必须可选");
+		assertEqual(dialog.paginationMaxCount.get("character"), 7, "新分页配置必须生效");
+		lib.config.showMax_character_number = 0;
+		clickNode(ui.controls.find(node => textOf(node) === "取消"));
+	} finally {
+		if (priorIdle === undefined) delete globalThis.requestIdleCallback;
+		else globalThis.requestIdleCallback = priorIdle;
+	}
+	return "候选和配置动态一致";
+});
+
+await check("选将页：未等到空闲时直接打开原生窗口，旧预构建回调不会重建", () => {
+	const priorIdle = globalThis.requestIdleCallback;
+	const pending = [];
+	globalThis.requestIdleCallback = callback => { pending.push(callback); return pending.length; };
+	try {
+		freshWorld();
+		session();
+		click("空存档");
+		click("无尽模式");
+		const dialog = common.currentScreenNode();
+		assert(dialog.__characterDialogArgs.includes("heightset"), "未预构建也应直接打开原生窗口");
+		assert(!screenText().includes("正在加载武将"), "不应出现独立加载页");
+		pending.splice(0).forEach(callback => callback());
+		assertEqual(log.filter(entry => entry.type === "characterDialog.create").length, 1, "打开后的旧回调不能再构建");
+		assertEqual(common.currentScreenNode(), dialog);
+		clickNode(ui.controls.find(node => textOf(node) === "取消"));
+		assert(!ui.dialogs.includes(dialog), "原生对话框栈必须清理");
+	} finally {
+		if (priorIdle === undefined) delete globalThis.requestIdleCallback;
+		else globalThis.requestIdleCallback = priorIdle;
+	}
+	return "快速点击与过期回调安全";
 });
 
 await check("角色候选：真实存在、隐藏 Boss 不进候选", () => {
@@ -1205,8 +1292,8 @@ await check("选择玩法页：自建浮层 + 两张玩法卡 + 无尽与闯关�
 	assert(!text.includes("最高金币记录"), `没通过过闯关就不显示那一行：${text}`);
 	// 点整张卡即选中：点无尽卡进入选将
 	click("无尽模式");
-	assert(screenText().includes("点击武将即完成选择"), "点卡片应进入选将页");
-	click("返回");
+	assert(common.currentScreenNode().__characterDialogArgs.includes("heightset"), "点卡片应进入原生选将页");
+	clickNode(ui.controls.find(node => textOf(node) === "取消"));
 	return "玩法卡 + 最高记录";
 });
 

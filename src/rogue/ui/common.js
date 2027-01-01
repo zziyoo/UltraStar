@@ -18,7 +18,7 @@ import { describeStat } from "../data/stats.js";
 import { describeCurioEffects, getCurio, getCurioEffect, getCurioQuality, CURIOSITY_BATTLE_KEYS, CURIOSITY_RARITY } from "../curioManager.js";
 import { abyssAffixInfo } from "../endless/abyssAffixes.js";
 
-/** @type {{ node: any, kind: "dialog" | "overlay", page: string } | null} */
+/** @type {{ node: any, kind: "dialog" | "overlay" | "native", page: string, onClose?: Function } | null} */
 let currentScreen = null;
 /** 上一次页面关闭时的滚动位置，只在同一页重绘后还回去（换页该从顶部开始） */
 let lastScroll = null;
@@ -27,12 +27,19 @@ export function closeScreen() {
 	if (!currentScreen) {
 		return;
 	}
-	const { node, kind, page } = currentScreen;
+	const { node, kind, page, onClose } = currentScreen;
 	currentScreen = null;
 	const scroller = kind === "overlay" ? node : node.contentContainer;
 	lastScroll = { page, top: Math.max(0, scroller?.scrollTop ?? 0) };
 	if (kind === "overlay") {
 		node.remove();
+	} else if (kind === "native") {
+		try {
+			node.close();
+			if (ui.dialog === node && !ui.dialogs.length) ui.dialog = null;
+		} finally {
+			onClose?.();
+		}
 	} else {
 		node.delete();
 	}
@@ -82,9 +89,9 @@ export function openScreen(title) {
 /**
  * 接管一个本体自建的对话框（如 ui.create.characterDialog）作为当前页面。
  */
-export function adoptScreen(dialog, page = "adopt") {
+export function adoptScreen(dialog, page = "adopt", onClose) {
 	closeScreen();
-	currentScreen = { node: dialog, kind: "dialog", page };
+	currentScreen = { node: dialog, kind: "native", page, onClose };
 	dialog.open();
 	restoreScroll(dialog, "dialog", page);
 	return dialog;
