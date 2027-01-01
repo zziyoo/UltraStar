@@ -19,7 +19,7 @@ export const skills = {
 					const card = cards[i];
 					if (result.length > 0) {
 						const lastCard = result[result.length - 1];
-						if (get.type(card) === get.type(lastCard) || get.suit(card) === get.suit(lastCard)) {
+						if (get.type2(card) === get.type2(lastCard) || get.suit(card) === get.suit(lastCard)) {
 							continue;
 						}
 					}
@@ -152,7 +152,7 @@ export const skills = {
 										if (selected.length >= drawNum) return 0;
 										const card = button.link;
 										for (const prev of selected) {
-											if (get.type(card) === get.type(prev) || get.suit(card) === get.suit(prev)) {
+											if (get.type2(card) === get.type2(prev) || get.suit(card) === get.suit(prev)) {
 												return -1;
 											}
 										}
@@ -174,7 +174,7 @@ export const skills = {
 						for (let i = 0; i < showCards.length - 1; i++) {
 							const card = showCards[i];
 							const nextCard = showCards[i + 1];
-							if (get.type(card) === get.type(nextCard) || get.suit(card) === get.suit(nextCard)) {
+							if (get.type2(card) === get.type2(nextCard) || get.suit(card) === get.suit(nextCard)) {
 								success = false;
 								break;
 							}

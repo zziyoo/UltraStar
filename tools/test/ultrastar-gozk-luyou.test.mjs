@@ -282,12 +282,12 @@ test("AI 出牌：陆游牌比同名普通牌优先级高，非陆游牌与无�
 	assert.equal(aiOrder(me, luyou, 0), undefined, "本来就不想出的牌不加成");
 });
 
-test("角色定义：势力机、无性别、体力 4，技能与译名齐全", () => {
+test("角色定义：势力机、无性别、体力 5，技能与译名齐全", () => {
 	const { characters } = load("characters.js", ["characters"])({}, {}, {}, {}, {}, {});
 	const info = characters.盖欧扎克;
 	assert.equal(info.sex, "none");
 	assert.equal(info.group, "ji");
-	assert.equal(info.hp, 4);
+	assert.equal(info.hp, 5);
 	assert.deepEqual(info.skills, ["gozkluyou"]);
 	const { skillTranslate } = load("translate.js", ["skillTranslate"])({}, {}, {}, {}, {}, {});
 	for (const key of ["gozkluyou", "gozkluyou_info", "gozkluyou_record", "gozkluyou_gain", "gozkluyou_buff"]) {
