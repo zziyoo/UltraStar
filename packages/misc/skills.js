@@ -1,6 +1,7 @@
 import { lib, game, ui, get, ai, _status } from "../../../../noname.js";
 export const skills = {
 	mcpxingshang: {
+		audio: ["ext:奥特之星/assets/audio/xingshang1", "ext:奥特之星/assets/audio/xingshang2"],
 		getLimit: 9,
 		_aiEffect: null,
 		evaluateOption(effect, target, player) {
@@ -178,7 +179,7 @@ export const skills = {
 				const effect = links[0];
 				return {
 					effect: effect,
-					audio: ["ext:奥特之星/assets/audio/xingshang1", "ext:奥特之星/assets/audio/xingshang2"],
+					audio: "mcpxingshang",
 					filterCard: () => false,
 					selectCard: -1,
 					filterTarget: effect.filterTarget,
@@ -244,7 +245,7 @@ export const skills = {
 			},
 			backup: {},
 			gain: {
-				audio: ["ext:奥特之星/assets/audio/xingshang1", "ext:奥特之星/assets/audio/xingshang2"],
+				audio: "mcpxingshang",
 				trigger: { global: ["die", "damageEnd"] },
 				filter(event, player) {
 					if (player.countMark("mcpxingshang") >= get.info("mcpxingshang").getLimit) {

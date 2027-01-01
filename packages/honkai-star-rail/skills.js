@@ -1015,6 +1015,7 @@ export const skills = {
 		},
 	},
 	ylshanshuo: {
+		audio: ["ext:奥特之星/assets/audio/shanshuo1", "ext:奥特之星/assets/audio/shanshuo2", "ext:奥特之星/assets/audio/kanpo2", "ext:奥特之星/assets/audio/kanpo3"],
 		logAudio(trigger, player) {
 			if (player.getStorage("ylshanshuo_fromKanpo", false)) {
 				return ["ext:奥特之星/assets/audio/kanpo" + (Math.floor(Math.random() * 2) + 2)];
@@ -1683,6 +1684,8 @@ export const skills = {
 		},
 	},
 	hqchigui: {
+		audio: ["ext:奥特之星/assets/audio/chigui1", "ext:奥特之星/assets/audio/chigui2", "ext:奥特之星/assets/audio/chigui3"],
+		logAudio: () => false,
 		trigger: {
 			global: ["loseHpAfter", "loseMaxHpAfter", "damageEnd", "linkAfter", "turnOverAfter", "discardAfter", "phaseDrawSkipped", "phaseUseSkipped"],
 		},

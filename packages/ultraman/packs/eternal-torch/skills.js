@@ -263,6 +263,8 @@ export const skills = {
 		},
 	},
 	djsj: {
+		audio: ["ext:奥特之星/assets/audio/djsj0.mp3"],
+		logAudio: () => false,
 		derivation: ["djfuhe", "djqiangli", "djkongzhong"],
 		trigger: { global: "gameStart" },
 		forced: true,
@@ -286,7 +288,7 @@ export const skills = {
 				},
 			},
 			switch: {
-				audio: ["ext:奥特之星/assets/audio/djsj0.mp3"],
+				audio: "djsj",
 				enable: "phaseUse",
 				delay: 0,
 				usable: 3,
@@ -1288,6 +1290,8 @@ export const skills = {
 		},
 	},
 	dnshuijing: {
+		audio: ["ext:奥特之星/assets/audio/dnsj"],
+		logAudio: () => false,
 		derivation: ["dnshanliang", "dnqiji", "dnqiangzhuang"],
 		trigger: { global: "gameStart" },
 		forced: true,
@@ -1310,7 +1314,7 @@ export const skills = {
 				},
 			},
 			switch: {
-				audio: ["ext:奥特之星/assets/audio/dnsj"],
+				audio: "dnshuijing",
 				enable: "phaseUse",
 				delay: 0,
 				filter(event, player) {

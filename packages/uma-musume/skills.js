@@ -214,6 +214,8 @@ export const skills = {
 			return 1;
 		};
 		return {
+			audio: ["ext:奥特之星/assets/audio/nengchi"],
+			logAudio: () => false,
 			forced: true,
 			trigger: {
 				player: ["loseAfter", "disableEquipAfter", "enableEquipAfter"],
@@ -314,7 +316,7 @@ export const skills = {
 			group: ["tbznengchi_draw"],
 			subSkill: {
 				draw: {
-					audio: ["ext:奥特之星/assets/audio/nengchi"],
+					audio: "tbznengchi",
 					trigger: { player: "phaseUseBegin" },
 					forced: true,
 					async content(event, trigger, player) {

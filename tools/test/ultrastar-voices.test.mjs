@@ -49,3 +49,77 @@ test("本体 Audio 解析实际自定义台词路径", { skip: !host }, async ()
 		assert.deepEqual(audio.fileList, [file], key);
 	}
 });
+
+const visibleAudio = {
+	qsksuohun: ["suohun1", "suohun2"],
+	mcpxingshang: ["xingshang1", "xingshang2"],
+	tbznengchi: ["nengchi"],
+	ffshenpan: ["shenpan", "shenpan-success", "shenpan-fail"],
+	alqnzhanshou: ["zhanshou1", "zhanshou2"],
+	skkjimie: ["jiejishan1", "jiejishan2", "jiejishan3", "jiejishan4", "jiejishan5", "jiejimie1", "jiejimie2", "jiejimie3"],
+	ylshanshuo: ["shanshuo1", "shanshuo2", "kanpo2", "kanpo3"],
+	djsj: ["djsj0"],
+	ffshalong: ["shalong1", "shalong2", "shalong3", "shalong4", "shalong5", "shalong6"],
+	mwkfantian: ["fantian1", "fantian2", "fantian3"],
+	dnshuijing: ["dnsj"],
+	hqchigui: ["chigui1", "chigui2", "chigui3"],
+};
+const audioPath = name => "ext:奥特之星/assets/audio/" + name;
+function loadSkillAudio() {
+	const source = fs.readFileSync(path.join(host, "get/audio.ts"), "utf8").replace('import { lib, get } from "noname";', "");
+	const code = stripTypeScriptTypes(source).replace("export class Audio", "class Audio");
+	const skill = pkg.skill.skill;
+	const info = { ...skill };
+	for (const [id, value] of Object.entries(skill)) {
+		for (const [sub, definition] of Object.entries(value.subSkill ?? {})) info[id + "_" + sub] = definition;
+	}
+	return new Function("lib", "get", code + "\nreturn Audio;")(lib, { ...get, info: name => info[name] });
+}
+test("主技能信息页显示已登记但原先只在子技能或动态流程播放的台词", { skip: !host }, () => {
+	const Audio = loadSkillAudio();
+	for (const [id, names] of Object.entries(visibleAudio)) {
+		const audio = Audio.skill({ skill: id });
+		assert.deepEqual(audio.fileList, names.map(name => audioPath(name) + ".mp3"), id);
+		assert.deepEqual(audio.textList, names.map(name => voices["#" + audioPath(name)]), id);
+	}
+});
+test("补充信息页台词不改变原本静音的主技能触发或分阶段播放", { skip: !host }, () => {
+	const Audio = loadSkillAudio();
+	for (const id of ["tbznengchi", "alqnzhanshou", "skkjimie", "djsj", "ffshalong", "mwkfantian", "dnshuijing", "hqchigui"]) {
+		assert.deepEqual(Audio.skill({ skill: id, args: [{}, {}] }).fileList, [], id);
+	}
+	const branches = {
+		tbznengchi_draw: ["nengchi"],
+		ffshenpan_round: ["shenpan"],
+		ffshenpan_achieve: ["shenpan-success"],
+		ffshenpan_fail: ["shenpan-fail"],
+		alqnzhanshou_damage: ["zhanshou1", "zhanshou2"],
+		skkjimie_jieshan: visibleAudio.skkjimie.slice(0, 5),
+		djsj_switch: ["djsj0"],
+		mwkfantian_use: visibleAudio.mwkfantian,
+		dnshuijing_switch: ["dnsj"],
+		hqchigui_init: ["chigui1"],
+		hqchigui_phaseUse: ["chigui2", "chigui3"],
+		mcpxingshang_gain: visibleAudio.mcpxingshang,
+	};
+	for (const [id, names] of Object.entries(branches)) {
+		assert.deepEqual(Audio.skill({ skill: id, args: [{}, {}] }).fileList, names.map(name => audioPath(name) + ".mp3"), id);
+	}
+	const normal = Audio.skill({ skill: "ylshanshuo", args: [{}, { getStorage: () => false }] });
+	assert.deepEqual(normal.fileList, visibleAudio.ylshanshuo.slice(0, 2).map(name => audioPath(name) + ".mp3"));
+	const kanpo = Audio.skill({ skill: "ylshanshuo", args: [{}, { getStorage: () => true }] });
+	assert.equal(kanpo.fileList.length, 1);
+	assert.ok(["kanpo2", "kanpo3"].map(name => audioPath(name) + ".mp3").includes(kanpo.fileList[0]));
+});
+test("索魂与行殇实际选择的临时技能引用主技能台词", { skip: !host }, () => {
+	const Audio = loadSkillAudio();
+	const skill = pkg.skill.skill;
+	for (const [id, links] of [["qsksuohun", [["基本", "", "sha", "fire"]]], ["mcpxingshang", [skill.mcpxingshang.getList[0]]]]) {
+		const backup = skill[id].chooseButton.backup(links, {});
+		assert.equal(backup.audio, id);
+		assert.deepEqual(Audio.skill({ skill: id + "_backup", info: backup, args: [{}, {}] }).fileList, Audio.skill({ skill: id }).fileList);
+	}
+	const sha = skill.qsksuohun.chooseButton.backup([["基本", "", "sha", "fire"]], {});
+	assert.deepEqual(sha.viewAs, { name: "sha", nature: "fire", isCard: true, storage: { qsksuohun: true } });
+	assert.equal(sha.selectCard, -1);
+});

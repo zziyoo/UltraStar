@@ -22,6 +22,7 @@ export const skills = {
 		},
 	},
 	ffshenpan: {
+		audio: ["ext:奥特之星/assets/audio/shenpan", "ext:奥特之星/assets/audio/shenpan-success", "ext:奥特之星/assets/audio/shenpan-fail"],
 		dutySkill: true,
 		derivation: ["ffguqi", "ffsongshi"],
 		group: ["ffshenpan_main", "ffshenpan_target", "ffshenpan_targeted", "ffshenpan_round", "ffshenpan_achieve", "ffshenpan_fail", "ffshenpan_die"],
@@ -900,6 +901,8 @@ export const skills = {
 		},
 	},
 	alqnzhanshou: {
+		audio: ["ext:奥特之星/assets/audio/zhanshou1", "ext:奥特之星/assets/audio/zhanshou2"],
+		logAudio: () => false,
 		targetprompt2(target) {
 			const player = get.player();
 			if (target !== player && target.hasMark("alqnhuahui_xue")) {
@@ -933,7 +936,7 @@ export const skills = {
 		subSkill: {
 			damage: {
 				charlotte: true,
-				audio: ["ext:奥特之星/assets/audio/zhanshou1", "ext:奥特之星/assets/audio/zhanshou2"],
+				audio: "alqnzhanshou",
 				trigger: { source: "damageBegin1" },
 				filter(event, player) {
 					if (event.source !== player) return false;
@@ -1059,6 +1062,8 @@ export const skills = {
 		},
 	},
 	skkjimie: {
+		audio: ["ext:奥特之星/assets/audio/jiejishan1", "ext:奥特之星/assets/audio/jiejishan2", "ext:奥特之星/assets/audio/jiejishan3", "ext:奥特之星/assets/audio/jiejishan4", "ext:奥特之星/assets/audio/jiejishan5", "ext:奥特之星/assets/audio/jiejimie1", "ext:奥特之星/assets/audio/jiejimie2", "ext:奥特之星/assets/audio/jiejimie3"],
+		logAudio: () => false,
 		forced: true,
 		locked: false,
 		trigger: { player: "phaseUseBegin" },
@@ -1104,12 +1109,12 @@ export const skills = {
 				.forResult();
 			if (controlResult.control === "极恶技·闪") {
 				player.setStorage("skkjimie_choice", "shan");
-				player.logSkill("skkjimie");
+				player.logSkill("skkjimie", undefined, undefined, undefined, []);
 				game.log(player, "选择了【极恶技·闪】");
 			} else if (controlResult.control === "极恶技·灭") {
 				player.$skill("极恶技·灭", "legend", "ice");
 				player.setStorage("skkjimie_choice", "mie");
-				player.logSkill("skkjimie");
+				player.logSkill("skkjimie", undefined, undefined, undefined, []);
 				game.log(player, "选择了【极恶技·灭】");
 			} else {
 				return;
@@ -1297,6 +1302,8 @@ export const skills = {
 		},
 	},
 	ffshalong: {
+		audio: ["ext:奥特之星/assets/audio/shalong1", "ext:奥特之星/assets/audio/shalong2", "ext:奥特之星/assets/audio/shalong3", "ext:奥特之星/assets/audio/shalong4", "ext:奥特之星/assets/audio/shalong5", "ext:奥特之星/assets/audio/shalong6"],
+		logAudio: () => false,
 		enable: "phaseUse",
 		usable: 2,
 		zhuanhuanji: true,
@@ -1759,6 +1766,7 @@ export const skills = {
 		},
 	},
 	qsksuohun: {
+		audio: ["ext:奥特之星/assets/audio/suohun1", "ext:奥特之星/assets/audio/suohun2"],
 		usable: 1,
 		enable: "phaseUse",
 		mod: {
@@ -1827,7 +1835,7 @@ export const skills = {
 			backup(links, player) {
 				const nature = links[0][3];
 				return {
-					audio: ["ext:奥特之星/assets/audio/suohun1", "ext:奥特之星/assets/audio/suohun2"],
+					audio: "qsksuohun",
 					filterCard: () => false,
 					selectCard: -1,
 					viewAs: nature ? { name: "sha", nature, isCard: true, storage: { qsksuohun: true } } : { name: "sha", isCard: true, storage: { qsksuohun: true } },
@@ -2065,6 +2073,8 @@ export const skills = {
 		},
 	},
 	mwkfantian: {
+		audio: ["ext:奥特之星/assets/audio/fantian1", "ext:奥特之星/assets/audio/fantian2", "ext:奥特之星/assets/audio/fantian3"],
+		logAudio: () => false,
 		trigger: { global: "damage" },
 		direct: true,
 		popup: false,
@@ -2096,7 +2106,7 @@ export const skills = {
 		group: ["mwkfantian_use"],
 		subSkill: {
 			use: {
-				audio: ["ext:奥特之星/assets/audio/fantian1", "ext:奥特之星/assets/audio/fantian2", "ext:奥特之星/assets/audio/fantian3"],
+				audio: "mwkfantian",
 				enable: "phaseUse",
 				skillAnimation: true,
 				filter(event, player) {
@@ -2116,7 +2126,7 @@ export const skills = {
 				async content(event, trigger, player) {
 					const count = player.getStorage("mwkfantian", 0);
 					const dmg = Math.floor(count / 2);
-					player.logSkill("mwkfantian");
+					player.logSkill("mwkfantian", undefined, undefined, undefined, []);
 					player.setStorage("mwkfantian", 0);
 					player.unmarkSkill("mwkfantian");
 					player.setStorage("mwkfantian_round", game.roundNumber);
