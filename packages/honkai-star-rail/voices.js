@@ -1,7 +1,59 @@
 // 分包台词（组织方式参考无名杀本体 character/<包>/voices.js）
-// 技能台词："#<技能名>1": "台词一"，"#<技能名>2": "台词二"……
-// 死亡台词："#<角色名>:die": "死亡台词"
+// 自定义技能音频以 "#ext:奥特之星/assets/audio/<文件名>" 为台词键（不含扩展名）。
+// 自定义阵亡音频的台词键在文件名之后追加 ":die"。
 // 新增台词统一写进此对象，随包自动注册进 lib.translate
-const voices = {};
+const voices = {
+	"#ext:奥特之星/assets/audio/anchao": "拥抱「新生」吧，玻吕刻斯",
+	"#ext:奥特之星/assets/audio/anchao1": "惟愿「死亡」...捍卫你我！",
+	"#ext:奥特之星/assets/audio/chigui1": "流淌吧，过往的稻光。",
+	"#ext:奥特之星/assets/audio/chigui2": "此生如朝露，身名俱灭。",
+	"#ext:奥特之星/assets/audio/chigui3": "望川无波澜，引渡徘徊。",
+	"#ext:奥特之星/assets/audio/chizhuo1": "曲终人亡的时刻...美不胜收。",
+	"#ext:奥特之星/assets/audio/chizhuo2": "记忆的坟茔，已然敞开--",
+	"#ext:奥特之星/assets/audio/dieaudio/云璃:die": "爷爷...",
+	"#ext:奥特之星/assets/audio/dieaudio/大丽花:die": "陪我...一起吧...",
+	"#ext:奥特之星/assets/audio/dieaudio/忘归人:die": "命定如此吗？",
+	"#ext:奥特之星/assets/audio/dieaudio/流萤:die": "任务...终止...",
+	"#ext:奥特之星/assets/audio/dieaudio/灵砂:die": "烟消火灭...",
+	"#ext:奥特之星/assets/audio/dieaudio/知更鸟:die": "演出，还没...",
+	"#ext:奥特之星/assets/audio/dieaudio/遐蝶:die": "好温暖啊，西风。",
+	"#ext:奥特之星/assets/audio/dieaudio/风堇:die": "先祖，我还...",
+	"#ext:奥特之星/assets/audio/dieaudio/黄泉:die": "尘埃...终归大地...",
+	"#ext:奥特之星/assets/audio/fenyun": "炉香鸟孤壁，云吕飞数千。",
+	"#ext:奥特之星/assets/audio/fuxiao1": "愿这一抹微光...",
+	"#ext:奥特之星/assets/audio/fuxiao2": "拨开阴翳与云雾，重见澄澈晴空。",
+	"#ext:奥特之星/assets/audio/kanpo1": "我要将你们，尽数熔断！",
+	"#ext:奥特之星/assets/audio/kanpo2": "上绝浮云，喝--",
+	"#ext:奥特之星/assets/audio/kanpo3": "下决地纪，灭--",
+	"#ext:奥特之星/assets/audio/kanpo4": "剑出，山倾！",
+	"#ext:奥特之星/assets/audio/kanpo5": "截云，断岳！",
+	"#ext:奥特之星/assets/audio/qiqing1": "未来，一定是光明的。",
+	"#ext:奥特之星/assets/audio/qiqing2": "我会以虹桥为指引。",
+	"#ext:奥特之星/assets/audio/ranjin1": "我将，点燃星海。",
+	"#ext:奥特之星/assets/audio/ranjin2": "飞萤扑火，向死而生。",
+	"#ext:奥特之星/assets/audio/ranjin3": "我为自我而战，直至一切，燃烧殆尽！",
+	"#ext:奥特之星/assets/audio/runze1": "是得好好晒个太阳。",
+	"#ext:奥特之星/assets/audio/runze2": "大家等我们很久了。",
+	"#ext:奥特之星/assets/audio/shanshuo1": "碎岩破！",
+	"#ext:奥特之星/assets/audio/shanshuo2": "崩剑斩！",
+	"#ext:奥特之星/assets/audio/shishang": "没有退路，只能向前。",
+	"#ext:奥特之星/assets/audio/tize1": "我为逝者哀哭...",
+	"#ext:奥特之星/assets/audio/tize2": "暮雨，终将落下。",
+	"#ext:奥特之星/assets/audio/xiahe1": "来得正好！",
+	"#ext:奥特之星/assets/audio/xiahe2": "就是你了！",
+	"#ext:奥特之星/assets/audio/xiezou1": "今夜，灵魂彼此相拥。",
+	"#ext:奥特之星/assets/audio/xiezou2": "今夜，群星因我回响！",
+	"#ext:奥特之星/assets/audio/yanzhao1": "生命纵如微尘，亦能翩然起舞。",
+	"#ext:奥特之星/assets/audio/yanzhao2": "前尘旧梦，俱已往矣。",
+	"#ext:奥特之星/assets/audio/youdie1": "请就此凋离。",
+	"#ext:奥特之星/assets/audio/youdie2": "赐予你所求。",
+	"#ext:奥特之星/assets/audio/youdie3": "亡魂，返归尘土。",
+	"#ext:奥特之星/assets/audio/youdie4": "暗幕，随我同行。",
+	"#ext:奥特之星/assets/audio/yuejian": "破茧而生！",
+	"#ext:奥特之星/assets/audio/yvhuo": "我会为自己夺得胜利。",
+	"#ext:奥特之星/assets/audio/zhuoyan1": "去污除秽，请。",
+	"#ext:奥特之星/assets/audio/zhuoyan2": "金鳞燃犀，洞若观火。",
+	"#ext:奥特之星/assets/audio/zhuoyan3": "世间种种，不过是过眼云烟。",
+};
 
 export { voices };

@@ -33,5 +33,6 @@ export const characters = {
 		skills: ["gptfenxi", "gptjiansuo", "gptdaan"],
 		names: "Chat|Gpt",
 		img: "extension/奥特之星/assets/image/ChatGPT娘.jpg",
+		dieAudios: ["ext:奥特之星/assets/audio/dieaudio/ChatGPT娘.mp3"],
 	},
 };
